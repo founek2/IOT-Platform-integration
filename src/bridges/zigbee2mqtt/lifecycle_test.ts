@@ -4,6 +4,8 @@ import mqtt, { type MqttClient } from "mqtt";
 import * as deepl from "deepl-node";
 import { type Logger } from "iot-platform/deno";
 import { factory } from "../zigbee2mqtt.ts";
+import { LocalStorage } from "../../localstorage.ts";
+import { translate } from "./translate.ts";
 
 function device(id: string, model = "model") {
     return {
@@ -16,7 +18,7 @@ function device(id: string, model = "model") {
             exposes: [{
                 type: "numeric",
                 name: "temperature",
-                label: "Temperature",
+                label: `Temperature ${id}`,
                 property: "temperature",
                 access: 3,
             }],
@@ -33,7 +35,7 @@ async function waitFor(condition: () => boolean) {
 }
 
 interface Hooks {
-    translate?: () => Promise<void>;
+    translate?: (text: string) => Promise<void>;
     end?: (client: MqttClient) => void | Promise<void>;
     publish?: (client: MqttClient, topic: string) => void;
     prefix?: string;
@@ -116,12 +118,13 @@ async function withBridge(
         configurable: true,
         writable: true,
         value: async (text: string) => {
-            await hooks.translate?.();
+            await hooks.translate?.(text);
             return { text, detectedSourceLang: "en" };
         },
     });
 
     let bridge: Awaited<ReturnType<typeof factory>> | undefined;
+    const cache = new Map<string, string>();
     try {
         const prefix = hooks.prefix || "zigbee2mqtt";
         bridge = await factory(
@@ -135,8 +138,11 @@ async function withBridge(
             },
             logger,
             {
-                getItem: () => hooks.guest ? null : JSON.stringify({ apiKey: "test" }),
-                setItem: () => {},
+                getItem: (key) => {
+                    if (key.startsWith("zigbee-deepl-")) return cache.get(key) || null;
+                    return hooks.guest ? null : JSON.stringify({ apiKey: "test" });
+                },
+                setItem: (key, value) => { cache.set(key, value); },
                 removeItem: () => {},
             },
         );
@@ -165,12 +171,80 @@ async function withBridge(
     }
 }
 
+Deno.test("DeepL translations are shared, persisted and retried after failure", async () => {
+    const directory = await Deno.makeTempDir();
+    const storage = new LocalStorage(directory);
+    const translator = Object.getOwnPropertyDescriptor(deepl.Translator.prototype, "translateText")!;
+    const warnings: unknown[][] = [];
+    const logger: Logger = {
+        info: () => [], silly: () => [], error: () => [], debug: () => [],
+        warning: (...args) => { warnings.push(args); return []; },
+    };
+    const gate = Promise.withResolvers<void>();
+    let calls = 0;
+    let fail = false;
+    Object.defineProperty(deepl.Translator.prototype, "translateText", {
+        configurable: true,
+        writable: true,
+        value: async (text: string) => {
+            calls++;
+            if (text === "shared label") await gate.promise;
+            if (fail) throw new Error("DeepL unavailable");
+            return { text: `translated ${text}`, detectedSourceLang: "en" };
+        },
+    });
+    try {
+        assert.equal(await translate("state", logger, storage), "state");
+        assert.equal(await translate("state", logger, storage, "test:fx"), "Stav");
+        assert.equal(await translate("linkquality", logger, storage, "test:fx"), "Síla signálu");
+        assert.equal(calls, 0);
+        const first = translate("shared_label", logger, storage, "test:fx");
+        const second = translate("shared label", logger, storage, "test:fx");
+        await waitFor(() => calls === 1);
+        gate.resolve();
+        assert.deepEqual(await Promise.all([first, second]), ["translated shared label", "translated shared label"]);
+        assert.equal(calls, 1);
+        assert.equal(await translate("shared_label", logger, new LocalStorage(directory), "test:fx"), "translated shared label");
+        assert.equal(calls, 1);
+        fail = true;
+        assert.equal(await translate("retry_label", logger, storage, "test:fx"), "retry_label");
+        fail = false;
+        assert.equal(await translate("retry_label", logger, storage, "test:fx"), "translated retry label");
+        assert.equal(calls, 3);
+        assert.equal(warnings.length, 1);
+    } finally {
+        gate.resolve();
+        Object.defineProperty(deepl.Translator.prototype, "translateText", translator);
+        await Deno.remove(directory, { recursive: true });
+    }
+});
+
+Deno.test("Zigbee device rebuilds reuse translations across devices", async () => {
+    let calls = 0;
+    await withBridge({ translate: async () => { calls++; } }, async ({ send, clients, debug, publications }) => {
+        const one = device("one");
+        const two = device("two");
+        one.definition.exposes[0].label = "Shared temperature";
+        two.definition.exposes[0].label = "Shared temperature";
+        send([one, two]);
+        await waitFor(() => clients.length === 4);
+        assert.equal(calls, 1);
+        assert.ok(publications.some(({ topic, payload }) =>
+            topic === "v2/test/one/node/temperature/$name" && payload === "Shared temperature"));
+        one.definition.model = "updated";
+        send([one, two]);
+        await waitFor(() => clients.length === 6 && debug.filter(([text]) => text === "Refreshing devices").length === 2);
+        assert.equal(calls, 1);
+    });
+});
+
 Deno.test("devices initialize in parallel while rebuilds remain sequential", async () => {
     const gate = Promise.withResolvers<void>();
     let translations = 0;
     await withBridge({
-        translate: async () => {
-            if (++translations === 1) await gate.promise;
+        translate: async (text) => {
+            translations++;
+            if (text === "Temperature one") await gate.promise;
         },
     }, async ({ bridge, send, clients, debug, conflicts }) => {
         send([device("one"), device("two")]);
@@ -196,8 +270,9 @@ Deno.test("failed parallel builds wait for pending devices before cleanup", asyn
     let translations = 0;
     let failed = false;
     await withBridge({
-        translate: async () => {
-            if (++translations === 3) await gate.promise;
+        translate: async (text) => {
+            translations++;
+            if (text === "Temperature three") await gate.promise;
         },
         publish: (client) => {
             if (!failed && client.options.clientId === "mqttjs_two") {
@@ -228,8 +303,9 @@ Deno.test("device updates rebuild sequentially and skip queued identical lists",
     const gate = Promise.withResolvers<void>();
     let translations = 0;
     await withBridge({
-        translate: async () => {
-            if (++translations === 2) await gate.promise;
+        translate: async (text) => {
+            translations++;
+            if (text === "Temperature two") await gate.promise;
         },
     }, async ({ bridge, send, message, clients, debug, errors, events, conflicts, publications }) => {
         send([device("one"), device("two")]);
@@ -245,11 +321,9 @@ Deno.test("device updates rebuild sequentially and skip queued identical lists",
         }
         await waitFor(() => debug.some(([text]) => text === "Fingerprint matches, skipping refresh"));
 
-        assert.deepEqual(events.slice(2), [
-            "connect:mqttjs_one", "connect:mqttjs_two",
-            "end:mqttjs_one", "end:mqttjs_two",
-            "connect:mqttjs_one", "connect:mqttjs_two",
-        ]);
+        assert.deepEqual(events.slice(2, 4).sort(), ["connect:mqttjs_one", "connect:mqttjs_two"]);
+        assert.deepEqual(events.slice(4, 6).sort(), ["end:mqttjs_one", "end:mqttjs_two"]);
+        assert.deepEqual(events.slice(6).sort(), ["connect:mqttjs_one", "connect:mqttjs_two"]);
         assert.equal(clients.length, 6);
         assert.deepEqual(conflicts, []);
         assert.deepEqual(errors, []);
@@ -263,7 +337,9 @@ Deno.test("device updates rebuild sequentially and skip queued identical lists",
         message("zigbee2mqtt/one", { temperature: 22 });
         assert.equal(publications.at(-1)?.topic, "v2/test/one/node/temperature");
         assert.equal(publications.at(-1)?.payload, "22");
-        clients[4].emit("message", "v2/test/one/node/temperature/set", Buffer.from("25"), {
+        const one = clients.findLast((client) => client.options.clientId === "mqttjs_one");
+        assert.ok(one);
+        one.emit("message", "v2/test/one/node/temperature/set", Buffer.from("25"), {
             cmd: "publish", topic: "v2/test/one/node/temperature/set",
             payload: Buffer.from("25"), qos: 0, dup: false, retain: false,
         });
@@ -300,8 +376,9 @@ Deno.test("shutdown waits for an active build, drops queued updates and ignores 
     const gate = Promise.withResolvers<void>();
     let translations = 0;
     await withBridge({
-        translate: async () => {
-            if (++translations === 2) await gate.promise;
+        translate: async (text) => {
+            translations++;
+            if (text === "Temperature two") await gate.promise;
         },
     }, async ({ bridge, send, clients, errors }) => {
         send([device("one"), device("two")]);
@@ -340,8 +417,8 @@ Deno.test("failed partial-build cleanup keeps clients tracked for the next retry
         send([device("one"), device("two")]);
         await waitFor(() => errors.length === 1);
         assert(errors[0][1] instanceof AggregateError);
-        assert.equal(clients[2].connected, true);
-        assert.equal(clients[3].connected, false);
+        assert.equal(clients.find((client) => client.options.clientId === "mqttjs_one")?.connected, true);
+        assert.equal(clients.find((client) => client.options.clientId === "mqttjs_two")?.connected, false);
         assert.deepEqual(bridge.healthCheck(), [
             { deviceId: "zigbee", connected: true },
             { deviceId: "one", connected: true },

@@ -65,7 +65,8 @@ export async function spawnDevices(
                         thing,
                         publishSetToZigbee(friendly_name, property.propertyId, property.dataType),
                         config.deeplApiKey,
-                        logger
+                        logger,
+                        storage
                     );
                 }
             } else {
@@ -74,7 +75,8 @@ export async function spawnDevices(
                     thing,
                     publishSetToZigbee(friendly_name, node.propertyId, node.dataType),
                     config.deeplApiKey,
-                    logger
+                    logger,
+                    storage
                 );
             }
         }
@@ -94,9 +96,10 @@ export async function assignProperty(
     thing: Node,
     publishBridge: (value: string) => void,
     deeplApiKey: string | undefined,
-    log: Logger
+    log: Logger,
+    storage: ILocalStorage
 ) {
-    const translatedName = await translate(expose.name, log, deeplApiKey);
+    const translatedName = await translate(expose.name, log, storage, deeplApiKey);
 
     thing.addProperty({
         ...expose,

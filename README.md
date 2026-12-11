@@ -28,6 +28,12 @@ Exposing of all devices.
 - Matter - integrate devices commissioned on a Matter Server
 - Twilio - send sms message as reaction to Mqtt message
 
+### Zigbee2MQTT
+
+When a DeepL API key is configured, translated property names are cached in
+local storage and reused across device rebuilds and restarts. Keep the local
+storage volume persistent to retain the cache.
+
 ### Matter
 
 Configure the `matter` bridge as shown in [example.yaml](./example.yaml). Its
