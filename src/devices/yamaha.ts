@@ -2,6 +2,7 @@ import { Platform, DeviceStatus, ComponentType, PropertyDataType } from "iot-pla
 import { FactoryFn, optional } from '../types.ts';
 import { z } from "zod";
 import { YamahaClient, YamahaInput } from "./yamaha/YamahaClient.ts"
+import { platformDevice } from "../utils/device.ts";
 
 export const Schema = z.object({
     yamahaIp: z.string(),
@@ -80,7 +81,7 @@ export const factory: FactoryFn<YamahaConfig> = async function (config, device, 
             if (input) recieverInput.setValue(input)
 
             const volume = yamaha.getVolume();
-            if (volume) recieverVolume.setValue(volume.toString())
+            if (volume !== undefined) recieverVolume.setValue(volume.toString())
         } catch (e: any) {
             if (e.code === 'EHOSTUNREACH' || e.code === 'ETIMEDOUT') {
                 plat.publishStatus(DeviceStatus.alert);
@@ -88,19 +89,5 @@ export const factory: FactoryFn<YamahaConfig> = async function (config, device, 
         }
     }
 
-    syncPlatform();
-    const syncInterval = setInterval(syncPlatform, 5 * 60 * 1000);
-
-    return {
-        cleanUp: function () {
-            clearInterval(syncInterval)
-            plat.disconnect()
-        },
-        healthCheck: function () {
-            return {
-                deviceId: plat.deviceId,
-                connected: plat.client.connected
-            }
-        }
-    };
+    return platformDevice(plat, logger, { poll: { fn: syncPlatform, interval: 5 * 60 * 1000 }, cleanUp: () => yamaha.close() });
 }

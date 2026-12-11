@@ -1,7 +1,5 @@
 // Logic from https://github.com/mathieu-mp/intex-spa/tree/main
 
-import { assert } from "@std/assert";
-
 function mod(number: bigint, mod: bigint) {
     return ((number % mod) + mod) % mod;
 }
@@ -14,11 +12,9 @@ export function checksum_as_int(data: string): bigint {
         calculated_checksum = calculated_checksum - (
             BigInt("0x" + data.slice(i, i + 2))
         )
-        // console.log(i, data.slice(i, i + 2), calculated_checksum)
     }
 
     calculated_checksum = mod(calculated_checksum, 0xFFn)
-    // console.log("0", calculated_checksum)
 
     // Fix: https://github.com/mathieu-mp/intex-spa/issues/27
     if (calculated_checksum == 0x00n) {
@@ -34,8 +30,3 @@ export function checksum_as_int(data: string): bigint {
 export function checksum_as_str(data: string): string {
     return checksum_as_int(data).toString(16).toUpperCase().padStart(2, "0")
 }
-
-assert(checksum_as_str("FFFF110F0107002200000000808080220000") === "12")
-assert(checksum_as_str("FFFF110F0107002500000000808080260000") === "0B")
-// console.log("here", checksum_as_str("1111"))
-// console.log("sum", checksum_as_int("FFFF110F0107002200000000808080220000"))

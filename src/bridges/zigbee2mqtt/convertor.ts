@@ -11,7 +11,8 @@ export type TransformedExposes =
 export interface DeviceTransformed {
   definition: DeviceDefinitionTransformed | null;
   ieee_address: string;
-  friendly_name: string;  // z2m defaults to ieee_address
+  friendly_name: string;  // z2m defaults to ieee_address - used for MQTT topics, never overridden
+  name: string; // display name on the platform (override name or friendly_name)
 }
 export interface DeviceDefinitionTransformed {
   // contains device full name
@@ -36,10 +37,10 @@ type Override = Record<string, DeviceOverride | undefined>
 export function transformAndOverrideDevice(devices: Device[], overrides: Override = {}): DeviceTransformed[] {
   return devices.map(device => {
     const override = overrides[device.friendly_name]
-    if (override?.name) device.friendly_name = override.name;
+    const name = override?.name || device.friendly_name || device.ieee_address;
 
     if (!device.definition) return {
-      ...device, definition: null
+      ...device, name, definition: null
     };
 
     // Shift battery and linkquality to end of list
@@ -55,6 +56,7 @@ export function transformAndOverrideDevice(devices: Device[], overrides: Overrid
 
     const dev: DeviceTransformed = {
       ...device,
+      name,
       definition: (device.definition ? {
         ...device.definition,
         exposes: [...(exposesChunked.all || []), ...(exposesChunked.end || [])].map(transformAndOverrideProperty(override?.properties)) || []

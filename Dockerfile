@@ -11,8 +11,8 @@ COPY deno.json deno.lock ./
 RUN deno install --allow-import
 COPY ./ ./
 
-# Run once to load all dependencies in modules
-RUN deno run -A src/index.ts || true
+# Modules are imported on demand at runtime, so cache all of them up front
+RUN deno cache src/index.ts src/bridges/*.ts src/devices/*.ts src/bots/*.ts src/custom/*.ts
 
 # --unstable-fs is required for localStorage package
 CMD ["deno", "run", "-A", "--unstable-net", "--unstable-fs", "--unsafely-ignore-certificate-errors", "src/index.ts", "--config", "/config.yaml"]

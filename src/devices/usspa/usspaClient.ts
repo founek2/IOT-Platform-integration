@@ -45,8 +45,10 @@ export class UsspaClient {
     }
 
     private async setCommand(command: SetCommand, value: string): Promise<boolean> {
-        const result = await this.sendSetCommand(command, value)
-        return Boolean(result)
+        const res = await this.sendSetCommand(command, value)
+        if (!res.ok) return false;
+
+        return this.parseResponse(await res.text()) !== null
     }
 
     /**
@@ -99,7 +101,7 @@ export class UsspaClient {
 
     private parseResponse(data: string): ([cmd: string, value: string, date: string])[] | null {
         if (data.includes('ErrCode,1')) return null;
-        const [error, ...commands] = data.split(';')
+        const [_status, ...commands] = data.split(';')
 
         return commands.map(c => c.split(',')) as any
     }

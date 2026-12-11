@@ -1,4 +1,4 @@
-import EventEmitter from "https://deno.land/x/eventemitter@1.2.4/mod.ts"
+import EventEmitter from "eventemitter"
 import { Input, Power, YamahaEvent } from "./type.ts";
 
 export enum YamahaInput {
@@ -39,22 +39,43 @@ export class YamahaClient extends EventEmitter<{
         if (!this.eventPort) return;
 
         this.con = Deno.listenDatagram({ port: this.eventPort, transport: "udp", hostname: "0.0.0.0" });
-        this._handleEvents()
+        this._handleEvents().catch((err) => console.error("Yamaha event listener failed", err))
     }
 
     async _handleEvents() {
         if (!this.con) return
 
         const decoder = new TextDecoder()
-        for await (const [data, source] of this.con) {
-            if (this.ip !== (source as Deno.NetAddr).hostname) continue;
+        try {
+            for await (const [data, source] of this.con) {
+                if (this.ip !== (source as Deno.NetAddr).hostname) continue;
 
-            const body = JSON.parse(decoder.decode(data)) as YamahaEvent;
+                let body: YamahaEvent;
+                try {
+                    body = JSON.parse(decoder.decode(data)) as YamahaEvent;
+                } catch {
+                    continue; // ignore malformed datagrams
+                }
 
-            if (body.main?.power && this.power !== body.main?.power) this.emit("power", body.main.power)
-            if (body.main?.volume && this.volume !== body.main?.volume) this.emit("volume", body.main.volume)
-            if (body.main?.input && this.input !== body.main?.input) this.emit("input", body.main.input)
+                const main = body?.main;
+                if (main?.power !== undefined && this.power !== main.power) this.emit("power", main.power)
+                if (main?.volume !== undefined && this.volume !== main.volume) this.emit("volume", main.volume)
+                if (main?.input !== undefined && this.input !== main.input) this.emit("input", main.input)
+            }
+        } catch (err) {
+            // close() makes the iterator throw - only rethrow unexpected errors
+            if (!(err instanceof Deno.errors.BadResource) && !(err instanceof Deno.errors.Interrupted)) throw err;
         }
+    }
+
+    close() {
+        if (!this.con) return;
+        try {
+            this.con.close();
+        } catch {
+            // already closed
+        }
+        this.con = undefined;
     }
 
     sendRequest(path: string) {

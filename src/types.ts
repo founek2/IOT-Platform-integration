@@ -1,6 +1,6 @@
-import { Logger } from "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/mod.ts"
+import { Logger } from "iot-platform/deno"
 import { z } from "zod";
-import { ILocalStorage } from "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/storage.ts";
+import { ILocalStorage } from "iot-platform/storage.ts";
 
 export enum ModuleType {
     devices = "devices",
@@ -62,7 +62,11 @@ export type FactoryReturn = {
     cleanUp: () => void | Promise<void>
     healthCheck: () => HealthCheck | HealthCheck[]
 };
-export type FactoryFn<T = Record<string, unknown>> = (config: DeviceConfig, device: Device<Device<T>>, log: Logger, storage: ILocalStorage) => FactoryReturn | Promise<FactoryReturn>;
+/**
+ * `signal` is aborted on shutdown — long-running async initialization (e.g. retry loops)
+ * should stop and reject when it fires.
+ */
+export type FactoryFn<T = Record<string, unknown>> = (config: DeviceConfig, device: Device<Device<T>>, log: Logger, storage: ILocalStorage, signal: AbortSignal) => FactoryReturn | Promise<FactoryReturn>;
 export interface Module {
     factory: FactoryFn
     Schema?: z.ZodType

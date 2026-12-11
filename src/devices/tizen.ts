@@ -1,7 +1,8 @@
-import { exec } from "https://deno.land/x/exec@0.0.5/mod.ts";
-import { Platform, DeviceStatus, ComponentType, PropertyDataType, CallbackFn } from "iot-platform/deno"
+import { Platform, ComponentType, PropertyDataType } from "iot-platform/deno"
 import { FactoryFn, optional, withDefault } from '../types.ts';
 import { z } from "zod";
+import { runCommand } from "../utils/command.ts";
+import { handleAction, platformDevice } from "../utils/device.ts";
 import { Samsung } from '../../samsung-tv-control/src/index.ts'
 import KEYS from "../../samsung-tv-control/src/keys.ts";
 import UPnPClient from '../../node-upnp/index.js'
@@ -22,7 +23,7 @@ export const Schema = z.object({
 type TizenConfig = z.infer<typeof Schema>;
 
 // Working keys - KEY_VOLUP, KEY_VOLDOWN
-// no Idea how to get current state -> even HA implementation is missing it, as well as app controll - not available in new Tizen version
+// no Idea how to get current state -> even HA implementation is missing it, as well as app controll - not available in new Tizen version
 const SVC_RENDERINGCONTROL = "urn:upnp-org:serviceId:RenderingControl"
 
 export const factory: FactoryFn<TizenConfig> = function (config, device, logger, storage) {
@@ -47,22 +48,6 @@ export const factory: FactoryFn<TizenConfig> = function (config, device, logger,
 
     const plat = new Platform(device.id, config.userName, device.name, config.mqtt.uri, config.mqtt.port, storage);
 
-    function handleAction(cb: CallbackFn) {
-        const fn: CallbackFn = async (newValue): Promise<boolean | void> => {
-            try {
-                return await cb(newValue)
-            } catch (err: any) {
-                if (err.message?.includes('status code: 403'))
-                    logger.error('action failed, invalid pre-shared key.')
-                else logger.error('action failed. Error:', err)
-                plat.publishStatus(DeviceStatus.alert)
-                return false;
-            }
-        }
-
-        return fn;
-    }
-
     function waitForAvailable(timeout: number = 5_000): Promise<boolean> {
         return new Promise((resolve) => {
             const interval = setInterval(async () => {
@@ -85,7 +70,7 @@ export const factory: FactoryFn<TizenConfig> = function (config, device, logger,
         dataType: PropertyDataType.boolean,
         name: 'TV',
         settable: true,
-        callback: handleAction(async (newValue) => {
+        callback: handleAction(plat, logger, async (newValue) => {
             if (newValue === 'true') {
                 await control.turnOn()
                 if (await waitForAvailable()) {
@@ -104,7 +89,7 @@ export const factory: FactoryFn<TizenConfig> = function (config, device, logger,
         format: '0:80',
         name: 'TV',
         settable: true,
-        callback: handleAction(async (newValue) => {
+        callback: handleAction(plat, logger, async (newValue) => {
             await upnpClient.call(SVC_RENDERINGCONTROL, "SetVolume", { InstanceID: 0, Channel: "Master", DesiredVolume: parseInt(newValue) })
             return true
         })
@@ -115,7 +100,7 @@ export const factory: FactoryFn<TizenConfig> = function (config, device, logger,
         dataType: PropertyDataType.boolean,
         name: 'Ztlumit',
         settable: true,
-        callback: handleAction(async (newValue) => {
+        callback: handleAction(plat, logger, async (newValue) => {
             if (newValue == "true")
                 await upnpClient.call(SVC_RENDERINGCONTROL, "SetMute", { InstanceID: 0, Channel: "Master", DesiredMute: true })
             else
@@ -131,15 +116,15 @@ export const factory: FactoryFn<TizenConfig> = function (config, device, logger,
             format: [...device.tizenActions.map(v => v.name), "stop"].join(","),
             name: 'Zobrazit',
             settable: true,
-            callback: handleAction(async (newValue) => {
+            callback: handleAction(plat, logger, async (newValue) => {
                 const action = device.tizenActions?.find(v => v.name === newValue)
                 if (action) {
-                    await exec(`catt --device ${device.tizenIp} cast_site "${action.url}"`)
+                    await runCommand("catt", ["--device", device.tizenIp, "cast_site", action.url])
                     return true
                 }
 
                 if (newValue === "stop") {
-                    await exec(`catt --device ${device.tizenIp} stop`)
+                    await runCommand("catt", ["--device", device.tizenIp, "stop"])
                     return true
                 }
 
@@ -149,15 +134,6 @@ export const factory: FactoryFn<TizenConfig> = function (config, device, logger,
     }
 
     plat.init();
-
-    // control.on('connect', () => {
-    //     logger.debug('connected')
-    //     if (powerProperty.getValue() != "true") powerProperty.setValue('true');
-    // });
-    // control.on('close', () => {
-    //     logger.debug('disconnected')
-    //     if (powerProperty.getValue() != "false") powerProperty.setValue('false');
-    // });
 
     function updateListener(e: { instanceId: number, name: "Mute" | "Volume", value: number }) {
         switch (e.name) {
@@ -185,19 +161,5 @@ export const factory: FactoryFn<TizenConfig> = function (config, device, logger,
         }
     }
 
-    syncStatus();
-    const syncInterval = setInterval(syncStatus, 3 * 60 * 1000);
-
-    return {
-        cleanUp: function () {
-            clearInterval(syncInterval)
-            plat.disconnect()
-        },
-        healthCheck: function () {
-            return {
-                deviceId: plat.deviceId,
-                connected: plat.client.connected
-            }
-        }
-    };
+    return platformDevice(plat, logger, { poll: { fn: syncStatus, interval: 3 * 60 * 1000 } });
 }

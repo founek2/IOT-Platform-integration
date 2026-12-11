@@ -2,6 +2,7 @@ import { Platform, DeviceStatus, ComponentType, PropertyDataType } from "iot-pla
 import { FactoryFn } from '../types.ts';
 import { z } from "zod";
 import { PrusaLink, PrusaLinkConfig } from "prusa-link"
+import { platformDevice } from "../utils/device.ts";
 
 export const Schema = z.object({
     prusaIp: z.string(),
@@ -9,13 +10,13 @@ export const Schema = z.object({
     prusaPassword: z.string()
 })
 
-type BraviaConfig = z.infer<typeof Schema>;
+type PrusaConfig = z.infer<typeof Schema>;
 
 const stateToText: { [text: string]: string } = {
     IDLE: 'Nečinné', BUSY: 'Zaneprázděno', PRINTING: 'Tisknu', PAUSED: 'Pozastaveno', FINISHED: 'Dokončeno', STOPPED: 'Zastaveno', ERROR: 'Chyba', ATTENTION: 'Pozor!', READY: 'Připraveno'
 }
 
-export const factory: FactoryFn<BraviaConfig> = function (config, device, logger, storage) {
+export const factory: FactoryFn<PrusaConfig> = function (config, device, logger, storage) {
     const prusaConfig: PrusaLinkConfig = {
         ip: device.prusaIp,
         username: device.prusaUserName,
@@ -92,24 +93,10 @@ export const factory: FactoryFn<BraviaConfig> = function (config, device, logger
             }
 
             if (plat.status != DeviceStatus.ready) plat.publishStatus(DeviceStatus.ready);
-        } catch (e: any) {
+        } catch {
             if (plat.status != DeviceStatus.disconnected) plat.publishStatus(DeviceStatus.disconnected);
         }
     }
 
-    syncPlatform();
-    const syncInterval = setInterval(syncPlatform, 3 * 60 * 1000);
-
-    return {
-        cleanUp: function () {
-            clearInterval(syncInterval)
-            plat.disconnect()
-        },
-        healthCheck: function () {
-            return {
-                deviceId: plat.deviceId,
-                connected: plat.client.connected
-            }
-        }
-    };
+    return platformDevice(plat, logger, { poll: { fn: syncPlatform, interval: 3 * 60 * 1000 } });
 }

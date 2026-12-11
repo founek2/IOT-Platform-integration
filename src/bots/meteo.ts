@@ -1,5 +1,6 @@
 import { Platform, ComponentType, PropertyDataType, PropertyClass } from "iot-platform/deno"
 import { FactoryFn } from '../types.ts';
+import { platformDevice } from "../utils/device.ts";
 
 function generateTemp(previousTemp = 20) {
     const change = Math.random() / 2;
@@ -19,7 +20,7 @@ function generateNextChangeTimeout() {
     return Math.floor(Math.random() * ONE_HOUR);
 }
 
-export const factory: FactoryFn = function (config, device, _logger, storage) {
+export const factory: FactoryFn = function (config, device, logger, storage) {
     const plat = new Platform(device.id, config.userName, device.name, config.mqtt.uri, config.mqtt.port, storage);
 
     const node2 = plat.addNode('meteo', 'Meteo', ComponentType.sensor);
@@ -75,16 +76,5 @@ export const factory: FactoryFn = function (config, device, _logger, storage) {
         tempProperty.setValue(lastTemp.toFixed(1));
     }, generateNextChangeTimeout());
 
-    return {
-        cleanUp: function () {
-            clearTimeout(syncInterval)
-            plat.disconnect()
-        },
-        healthCheck: function () {
-            return {
-                deviceId: plat.deviceId,
-                connected: plat.client.connected
-            }
-        }
-    }
+    return platformDevice(plat, logger, { cleanUp: () => clearInterval(syncInterval) });
 }

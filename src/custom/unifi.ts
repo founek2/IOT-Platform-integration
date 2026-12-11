@@ -2,8 +2,6 @@ import { FactoryFn, optional, withDefault } from '../types.ts';
 import { z } from "zod";
 import { Logger } from 'iot-platform/deno';
 import { UnifiClient } from './unifi/unifiClient.ts';
-import isBefore from "https://deno.land/x/date_fns@v2.15.0/isBefore/index.js";
-import addHours from "https://deno.land/x/date_fns@v2.15.0/addHours/index.js";
 
 
 const SchemaWebhook = z.object({
@@ -30,6 +28,9 @@ export const Schema = z.object({
 type WatcherConfig = z.infer<typeof Schema>;
 
 const MINUTES_30 = 30 * 60 * 1000;
+/** Webhooks are re-sent when the cached state is older than this, even without a change */
+const CACHE_TTL = 3 * 60 * 60 * 1000;
+const WEBHOOK_TIMEOUT = 15_000;
 const cache: Record<string, { timestamp: Date, value: boolean } | undefined> = {}
 
 export const factory: FactoryFn<WatcherConfig> = function (_config, device, logger) {
@@ -47,16 +48,12 @@ export const factory: FactoryFn<WatcherConfig> = function (_config, device, logg
                 const isOnline = activeDevices.some(d => hosts.includes(d.ip))
                 const cacheKey = hosts.join();
                 const cached = cache[cacheKey];
-                const outdated = cached?.timestamp && isBefore(addHours(cached?.timestamp, 3), new Date(), {})
+                const outdated = cached !== undefined && Date.now() - cached.timestamp.getTime() > CACHE_TTL
 
-                if (isOnline && (cached?.value !== isOnline || outdated)) {
+                if (cached?.value !== isOnline || outdated) {
                     cache[cacheKey] = { value: isOnline, timestamp: new Date() }
 
-                    callAllWebhooks(webhooksUp, logger)
-                } else if (!isOnline && (cached?.value !== isOnline || outdated)) {
-                    cache[cacheKey] = { value: isOnline, timestamp: new Date() }
-
-                    callAllWebhooks(webhooksDown, logger)
+                    await callAllWebhooks(isOnline ? webhooksUp : webhooksDown, logger)
                 }
             }
         } catch (err) {
@@ -80,17 +77,24 @@ export const factory: FactoryFn<WatcherConfig> = function (_config, device, logg
     }
 }
 
+/** Calls every webhook; a failing one is logged and does not prevent the others. */
 async function callAllWebhooks(webhooks: WebhookConfig[], logger: Logger) {
     for (const { url, method, headers } of webhooks) {
-        const result = await fetch(url, {
-            method: method || "POST",
-            headers: {
-                ...headers
-            }
-        })
+        try {
+            const result = await fetch(url, {
+                method: method || "POST",
+                headers: {
+                    ...headers
+                },
+                signal: AbortSignal.timeout(WEBHOOK_TIMEOUT),
+            })
+            await result.body?.cancel()
 
-        if (!result.ok)
-            logger.error("Webhook failed with status", result.status)
-        else logger.debug("Webhook send", result.status)
+            if (!result.ok)
+                logger.error(`Webhook ${url} failed with status`, result.status)
+            else logger.debug(`Webhook ${url} sent`, result.status)
+        } catch (err) {
+            logger.error(`Webhook ${url} failed`, err instanceof Error ? err.message : err)
+        }
     }
 }

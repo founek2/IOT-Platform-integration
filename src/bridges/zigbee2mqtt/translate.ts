@@ -1,6 +1,7 @@
 import { Logger } from "iot-platform/deno";
-import type { ILocalStorage } from "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/storage.ts";
+import type { ILocalStorage } from "iot-platform/storage.ts";
 import * as deepl from 'deepl-node';
+import { calculateHash } from "./hash.ts";
 
 let translator: deepl.Translator
 const pendingTranslations = new WeakMap<ILocalStorage, Map<string, Promise<string | undefined>>>();
@@ -20,8 +21,7 @@ export async function translate(text: string, logger: Logger, storage: ILocalSto
     if (text.toLowerCase() === "state") return "Stav";
 
     const source = text.replace(/_/g, " ");
-    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
-    const key = `zigbee-deepl-en-cs-${Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    const key = `zigbee-deepl-en-cs-${await calculateHash(source)}`;
     try {
         const cached = storage.getItem(key);
         if (cached !== null) return cached;

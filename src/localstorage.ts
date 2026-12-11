@@ -1,4 +1,4 @@
-import { ILocalStorage } from "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/storage.ts";
+import { ILocalStorage } from "iot-platform/storage.ts";
 
 export class LocalStorage implements ILocalStorage {
     private path: string;
@@ -21,7 +21,7 @@ export class LocalStorage implements ILocalStorage {
     removeItem(key: string): void {
         try {
             Deno.removeSync(this.getFilePath(key))
-        } catch (err) {
+        } catch {
             console.error("failed to remove " + this.getFilePath(key))
         }
     }

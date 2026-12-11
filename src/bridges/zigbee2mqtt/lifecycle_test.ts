@@ -39,6 +39,7 @@ interface Hooks {
     end?: (client: MqttClient) => void | Promise<void>;
     publish?: (client: MqttClient, topic: string) => void;
     prefix?: string;
+    override?: Record<string, { name?: string }>;
     guest?: boolean;
     publishError?: Error;
 }
@@ -135,6 +136,7 @@ async function withBridge(
                 type: "zigbee2mqtt",
                 deeplApiKey: "test-api-key:fx",
                 zigbeeMqtt: { uri: "mqtt://localhost", port: 1883, prefix },
+                override: hooks.override,
             },
             logger,
             {
@@ -145,6 +147,7 @@ async function withBridge(
                 setItem: (key, value) => { cache.set(key, value); },
                 removeItem: () => {},
             },
+            new AbortController().signal,
         );
         const message = (topic: string, payload: unknown) => {
             clients[0].emit("message", topic, Buffer.from(JSON.stringify(payload)), {
@@ -574,5 +577,42 @@ Deno.test("pairing switch caches state before the control device is paired", asy
         });
         assert.equal(clients.length, 3);
         assert.equal(publications.filter((entry) => entry.topic === "v2/test/zigbee/pairing/power").at(-1)?.payload, "true");
+    });
+});
+
+Deno.test("custom prefix, override names, object values and legacy availability are routed by the Zigbee2MQTT name", async () => {
+    await withBridge({ prefix: "custom/zigbee", override: { one: { name: "Kitchen" } } }, async ({ send, message, clients, publications, errors }) => {
+        const raw = (topic: string, payload: string) => clients[0].emit("message", topic, Buffer.from(payload), {
+            cmd: "publish", topic, payload: Buffer.from(payload), qos: 0, dup: false, retain: false,
+        });
+        send([{ ...device("0x01"), friendly_name: "one" }]);
+        await waitFor(() => clients.length === 3);
+
+        assert(publications.some(({ topic, payload }) => topic === "v2/test/0x01/$name" && payload === "Kitchen"),
+            "The override name must be used as the display name");
+
+        message("custom/zigbee/one", { temperature: 22 });
+        assert.equal(publications.at(-1)?.topic, "v2/test/0x01/node/temperature");
+        assert.equal(publications.at(-1)?.payload, "22");
+
+        message("custom/zigbee/one", { temperature: { value: 22 } });
+        assert.equal(publications.at(-1)?.payload, '{"value":22}');
+
+        const deviceClient = clients.findLast((client) => client.options.clientId === "mqttjs_0x01");
+        assert.ok(deviceClient);
+        deviceClient.emit("message", "v2/test/0x01/node/temperature/set", Buffer.from("25"), {
+            cmd: "publish", topic: "v2/test/0x01/node/temperature/set",
+            payload: Buffer.from("25"), qos: 0, dup: false, retain: false,
+        });
+        assert.equal(publications.at(-1)?.topic, "custom/zigbee/one/set", "Commands must use the configured prefix and Zigbee2MQTT name");
+        assert.equal(publications.at(-1)?.payload, '{"temperature":25}');
+
+        raw("custom/zigbee/one/availability", "offline");
+        assert.equal(publications.filter(({ topic }) => topic === "v2/test/0x01/$state").at(-1)?.payload, "disconnected");
+        raw("custom/zigbee/one/availability", '{"state":"online"}');
+        assert.equal(publications.filter(({ topic }) => topic === "v2/test/0x01/$state").at(-1)?.payload, "ready");
+
+        raw("custom/zigbee/one", "{not json");
+        assert.deepEqual(errors, [["Invalid Zigbee2MQTT message on custom/zigbee/one"]]);
     });
 });

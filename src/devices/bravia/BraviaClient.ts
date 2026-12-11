@@ -1,4 +1,4 @@
-import Bravia from "npm:bravia@^1.3.3";
+import Bravia from "bravia";
 
 interface VolumeInfo { target: "speaker" | "headphone", volume: number, mute: boolean, maxVolume: number, minVolume: number }
 

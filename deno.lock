@@ -4,8 +4,9 @@
     "jsr:@std/assert@^1.0.18": "1.0.19",
     "jsr:@std/async@^1.0.7": "1.5.1",
     "jsr:@std/bytes@^1.0.6": "1.0.6",
+    "jsr:@std/cli@^1.0.24": "1.0.32",
     "jsr:@std/crypto@*": "1.1.0",
-    "jsr:@std/dotenv@~0.225.6": "0.225.8",
+    "jsr:@std/fmt@^1.0.10": "1.0.10",
     "jsr:@std/fs@*": "1.0.24",
     "jsr:@std/http@*": "1.1.4",
     "jsr:@std/internal@^1.0.12": "1.0.14",
@@ -13,9 +14,12 @@
     "jsr:@std/io@*": "0.225.3",
     "jsr:@std/path@*": "1.1.6",
     "jsr:@std/path@^1.1.5": "1.1.6",
+    "jsr:@std/yaml@^1.0.10": "1.3.0",
     "npm:@jamesgopsill/prusa-link@0.1.2": "0.1.2",
     "npm:@matter-server/ws-client@1.6.0": "1.6.0",
     "npm:@matter/model@0.18.1-alpha.0-20261114-e4326a175": "0.18.1-alpha.0-20261114-e4326a175",
+    "npm:@types/websocket@^1.0.10": "1.0.10",
+    "npm:@types/ws@*": "8.18.1",
     "npm:bravia@^1.3.3": "1.3.3",
     "npm:color-space@^2.3.2": "2.3.2",
     "npm:concat-stream@*": "2.0.0",
@@ -30,10 +34,14 @@
     "npm:node-fetch@3.3.2": "3.3.2",
     "npm:node-ssdp@*": "4.0.1",
     "npm:plex-api-pinauth@*": "0.1.0_plex-api@3.5.0",
+    "npm:plex-api-pinauth@0.1": "0.1.0_plex-api@3.5.0",
     "npm:plex-api@*": "3.5.0",
+    "npm:plex-api@^3.5.0": "3.5.0",
     "npm:request@*": "2.88.2",
     "npm:systeminformation@*": "5.30.7",
+    "npm:systeminformation@^5.30.7": "5.30.7",
     "npm:websocket@*": "1.0.35",
+    "npm:websocket@^1.0.35": "1.0.35",
     "npm:ws@*": "8.19.0",
     "npm:zod@^4.6.7": "4.6.7"
   },
@@ -50,11 +58,18 @@
     "@std/bytes@1.0.6": {
       "integrity": "f6ac6adbd8ccd99314045f5703e23af0a68d7f7e58364b47d2c7f408aeb5820a"
     },
+    "@std/cli@1.0.32": {
+      "integrity": "188b3a100d6202d64e3f5bd3d799c7fa4f6d77f92cc65eb7f641c1fa0aa92a66",
+      "dependencies": [
+        "jsr:@std/fmt",
+        "jsr:@std/internal@^1.0.14"
+      ]
+    },
     "@std/crypto@1.1.0": {
       "integrity": "b8d6d0a6377a32b213af2661ed7bf1062d94feac0c57def5526a8e74a95c3ec8"
     },
-    "@std/dotenv@0.225.8": {
-      "integrity": "27b8c1a9d00cbf938345a5924487c04d9b27bdd7e7bd1983f54bcf76d0a0174a"
+    "@std/fmt@1.0.10": {
+      "integrity": "90dfba288802ac6de82fb31d0917eb9e4450b9925b954d5e51fc29ac07419db5"
     },
     "@std/fs@1.0.24": {
       "integrity": "f3061b45b81673a2bece689da041df32d174be064c89eb6397fb5718d3fb7877",
@@ -80,6 +95,9 @@
       "dependencies": [
         "jsr:@std/internal@^1.0.14"
       ]
+    },
+    "@std/yaml@1.3.0": {
+      "integrity": "b250103854378b8b36cbff0fe95aec017d3d9ce86b489c67605180c602fb4922"
     }
   },
   "npm": {
@@ -172,6 +190,12 @@
     },
     "@types/readable-stream@4.0.23": {
       "integrity": "sha512-wwXrtQvbMHxCbBgjHaMGEmImFTQxxpfMOR/ZoQnXxB1woqkUbdLGFDgauo00Py9IudiaqSeiBiulSV9i6XIPig==",
+      "dependencies": [
+        "@types/node"
+      ]
+    },
+    "@types/websocket@1.0.10": {
+      "integrity": "sha512-svjGZvPB7EzuYS94cI7a+qhwgGU1y89wUgjT6E2wVUfmAGIvRfT7obBvRtnhXCSsoMdlG4gBFGE7MfkIXZLoww==",
       "dependencies": [
         "@types/node"
       ]
@@ -1604,28 +1628,35 @@
     "https://deno.land/x/jose@v5.8.0/util/errors.ts": "5b57f5e40b3e7302634d4f31d848b23e58cc2322a547dbd35e75c792c4b3164c",
     "https://deno.land/x/jose@v5.8.0/util/runtime.ts": "088cae7df0d285065f141d880c5c21a572234997082337d1125d7f1603059642",
     "https://deno.land/x/once@0.2.1-ts/index.ts": "459257c9a212c8202152563f3c04b708bc013e49288982e693e6c8292da3541b",
-    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/connection.ts": "44d237dccd0b437f81c04d14ed74dd290c04e8e3b7a67af87f635c63224c17c5",
+    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/connection.ts": "e1ed347d77f7a659b390427b02cf3a49bd7cc9bf237ee008ba9bcab4e78b5e7d",
     "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/eventEmitter.ts": "388866e96fd143e921def448f807315f05fc8cc3b7aaa035438d9e64fc43dea3",
     "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/logger/fn.ts": "580dbb830cd47fa15aea0888a5ae63e4779d6d2338d6f226cc085a83c01069f9",
     "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/logger/getEnv.ts": "20b1be397d553ce96608ffb6e77f44cf382d4b47e12300cdf1f9077507f2c882",
     "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/logger/index.ts": "ed8d4857e5fc612676898782e272b340394cf22c2639a16f382d86d5b07ba733",
     "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/mod.ts": "f0881ecc4e61577b45cc817fd56b3f93669bc75a232d1b950541c39baf3106cf",
-    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/mqtt.ts": "f1a0cfe41de2b074c9bbefd1517436f013bb6d9fb91d7494cb8e24715ed04bf8",
-    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/node.ts": "af7b15077390af287d231c99251072ab4a0d89ed6d315016cda14ab475fa7334",
-    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/property.ts": "4ca8fdf1a39eb3c03e0761938cfdd34dafe6e242cf23c8c727776567a0d0ff12",
+    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/mqtt.ts": "d7d74bbdf1d17b011b82ebc9a20b4f1fdd5d9fa1dcee13c363c75405aaf769ed",
+    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/node.ts": "35469f26c12632bdcbbcea175640e48e175fb4f5fb4042f4494ff75dc1d2a17b",
+    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/property.ts": "36f87e647ccbe6b8f1d8abe90da218ad1ff94d65459ec19c2e0aaff62ab3ad99",
     "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/storage.ts": "1817d2725868da534808fa3791493bb7398e4541f5ae443303b44b9fadab300b",
-    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/type.ts": "60186b55255ee5a870921ff257dabbd3bfa252a69ce0767a5240ac33126a244c"
+    "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/type.ts": "b975cbc6f44bda26e597bd3c1b3fce452d0c6d6aa75fceb48a3c2e667cb27464"
   },
   "workspace": {
     "dependencies": [
       "jsr:@std/assert@^1.0.18",
-      "jsr:@std/dotenv@~0.225.6",
+      "jsr:@std/cli@^1.0.24",
+      "jsr:@std/yaml@^1.0.10",
       "npm:@jamesgopsill/prusa-link@0.1.2",
       "npm:@matter-server/ws-client@1.6.0",
       "npm:@matter/model@0.18.1-alpha.0-20261114-e4326a175",
+      "npm:@types/websocket@^1.0.10",
+      "npm:bravia@^1.3.3",
       "npm:color-space@^2.3.2",
       "npm:deepl-node@1.24.0",
       "npm:mqtt@^5.15.0",
+      "npm:plex-api-pinauth@0.1",
+      "npm:plex-api@^3.5.0",
+      "npm:systeminformation@^5.30.7",
+      "npm:websocket@^1.0.35",
       "npm:zod@^4.6.7"
     ]
   }

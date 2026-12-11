@@ -1,24 +1,23 @@
-import { res, Server, Context, NextFunc } from "https://deno.land/x/faster@v11.5/mod.ts";
-import { FactoryReturn } from "./types.ts";
+import type { FactoryReturn, HealthCheck } from "./types.ts";
 
-export async function startHealthcheckServer(instances: FactoryReturn[]) {
-    const server = new Server();
-    server.get(
-        "/api/devices/health",
-        res("json"),
-        async (ctx: Context, next: NextFunc) => {
-            const checks = instances.map((plat) => {
-                const health = plat.healthCheck()
-                if (Array.isArray(health)) {
-                    return health
-                } else return [health]
-            }).flat();
+const HEALTH_PATH = "/api/devices/health";
 
-            ctx.res.body = checks;
-            ctx.res.status = checks.some(c => !c.connected) ? 503 : 200;
-            await next();
-        },
-    );
+/** `getInstances` is read on every request, so devices registered later are included. */
+export function startHealthcheckServer(getInstances: () => FactoryReturn[], port = Number(Deno.env.get("PORT") || "8080")) {
+    return Deno.serve({ port }, (req) => {
+        const url = new URL(req.url);
+        if (req.method !== "GET" || url.pathname !== HEALTH_PATH) {
+            return new Response("Not found", { status: 404 });
+        }
 
-    await server.listen({ port: Number(Deno.env.get('PORT') || '8080') });
+        const checks: HealthCheck[] = getInstances().flatMap((instance) => {
+            try {
+                return instance.healthCheck();
+            } catch {
+                return [];
+            }
+        });
+
+        return Response.json(checks, { status: checks.some((c) => !c.connected) ? 503 : 200 });
+    });
 }

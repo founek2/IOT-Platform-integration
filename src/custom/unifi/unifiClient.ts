@@ -1,7 +1,9 @@
 import {
     CookieJar,
     wrapFetch,
-} from "https://deno.land/x/another_cookiejar@v5.0.3/mod.ts";
+} from "another-cookiejar";
+
+const REQUEST_TIMEOUT = 15_000;
 
 export class UnifiClient {
     baseUrl: string
@@ -30,6 +32,7 @@ export class UnifiClient {
 
             },
             method: "POST",
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT),
             body: JSON.stringify({
                 username: this.user,
                 password: this.password,
@@ -42,8 +45,9 @@ export class UnifiClient {
         const token = this.cookieJar.getCookie({ name: "csrf_token" });
         const res = await this.fetch(this.baseUrl + "/proxy/network/v2/api/site/default/clients/active", {
             method: "GET",
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT),
             headers: {
-                referer: "https://192.168.10.217:8444/manage/default/clients",
+                referer: this.baseUrl + "/network/default/clients",
                 "X-Csrf-Token": token?.value || "",
                 "content-type": "application/json"
             }

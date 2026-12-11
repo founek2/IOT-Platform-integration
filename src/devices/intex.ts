@@ -2,8 +2,9 @@ import { z } from "zod";
 import { Platform, ComponentType, PropertyDataType, PropertyClass, DeviceStatus } from "iot-platform/deno"
 import { Socket } from 'node:net';
 import { decodeData, prepareCommand, commands } from './intex/spaDecoder.ts';
+import { Buffer } from 'node:buffer';
 import { FactoryFn } from '../types.ts';
-import { Buffer } from 'https://deno.land/std@0.197.0/streams/buffer.ts';
+import { platformDevice } from "../utils/device.ts";
 
 export const Schema = z.object({
     intexIp: z.string(),
@@ -194,19 +195,6 @@ export const factory: FactoryFn<IntexConfig> = function (config, device, logger,
     }
 
     plat.init();
-    sync();
-    const syncInterval = setInterval(() => sync(), 1000 * 60 * 5);
 
-    return {
-        cleanUp: function () {
-            clearInterval(syncInterval)
-            plat.disconnect()
-        },
-        healthCheck: function () {
-            return {
-                deviceId: plat.deviceId,
-                connected: plat.client.connected
-            }
-        }
-    };
+    return platformDevice(plat, logger, { poll: { fn: sync, interval: 5 * 60 * 1000 }, cleanUp: () => { client.destroy() } });
 }

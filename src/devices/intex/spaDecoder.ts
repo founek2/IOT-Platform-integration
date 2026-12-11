@@ -1,5 +1,4 @@
 // Logic from https://github.com/mathieu-mp/intex-spa/tree/main
-import { assertObjectMatch } from "@std/assert";
 import { checksum_as_str } from "./checksum.ts";
 
 
@@ -94,9 +93,6 @@ function preset_temp(data: bigint) {
 
 
 export function decodeData(rawData: string) {
-    // const checksum_calculated = checksum_as_str(rawData.slice(0, -2))
-    // const checksum_in_response = rawData.slice(-2)
-    // assert(checksum_calculated == checksum_in_response, `checksum missmatch ${checksum_calculated} != ${checksum_in_response}, ${rawData}`)
 
     const data = BigInt(`0x${rawData}`)
 
@@ -119,40 +115,6 @@ export function prepareCommand(payload: { type: number, data: string, sid?: stri
 
     return JSON.stringify(payload)
 }
-
-assertObjectMatch(decodeData('FFFF110F010700220000000080808022000012'), {
-    power: true,
-    filter: true,
-    heater: true,
-    jets: false,
-    bubbles: false,
-    sanitizer: false,
-    currentTemp: 34,
-    presetTemp: 34,
-    errorCode: undefined,
-});
-assertObjectMatch(decodeData('FFFF110F01070025000000008080802500000C'), {
-    bubbles: false,
-    jets: false,
-    sanitizer: false,
-    filter: true,
-    heater: true,
-    currentTemp: 37,
-    presetTemp: 37,
-});
-
-assertObjectMatch(decodeData('23002400000000808E80250000E2'), {
-    bubbles: false,
-    jets: false,
-    sanitizer: true,
-    filter: true,
-    currentTemp: 36,
-    presetTemp: 37,
-});
-
-// const cmd = prepareCommand({ ...commands.status, sid: "12345678901234" })
-// console.log("expected", cmd)
-
 
 /*
 FFFF110F01

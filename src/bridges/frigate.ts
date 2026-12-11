@@ -2,22 +2,10 @@ import { z } from "zod";
 import { Platform, DeviceStatus, PropertyDataType, ComponentType, Property } from "iot-platform/deno"
 import { FactoryFn, optional, withDefault } from '../types.ts';
 import mqtt from "mqtt";
-import { topicParser } from './zigbee2mqtt/topicParser.ts';
+import { retry } from '../utils/retry.ts';
+import { platformDevice } from '../utils/device.ts';
 
-function retry<T>(fn: () => T, every: number = 5_000, onError: (err: unknown) => any) {
-    return new Promise<T>((res) => {
-        const interval = setInterval(async () => {
-            try {
-                const data = await fn()
-                clearInterval(interval)
-                res(data)
-            } catch (err) {
-                onError(err)
-            }
-        }, every)
-    })
-
-}
+const FETCH_TIMEOUT = 10_000;
 
 const propertySchema = z.object({
     name: z.string(),
@@ -45,19 +33,29 @@ export const Schema = z.object({
 
 type FrigateConfig = z.infer<typeof Schema>;
 
-export const factory: FactoryFn<FrigateConfig> = async function (config, bridge, logger, storage) {
+export const factory: FactoryFn<FrigateConfig> = async function (config, bridge, logger, storage, signal) {
     const cams: Record<string, Property> = {};
 
     const HOST = bridge.frigateUrl;
 
     async function fetchConfig(): Promise<FrigateRemoteConfig> {
-        const frigateConfigRes = await fetch(`${HOST}/api/config`);
+        const frigateConfigRes = await fetch(`${HOST}/api/config`, {
+            signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT)]),
+        });
         if (!frigateConfigRes.ok) {
-            throw new Error(`Failed to communicate with Frigate on url: ${HOST}`)
+            throw new Error(`Frigate responded with HTTP ${frigateConfigRes.status}`)
         }
         return frigateConfigRes.json()
     }
-    const frigateConfig = await retry(fetchConfig, 5000, () => logger.error("Failed to fetch config"))
+    const frigateConfig = await retry(fetchConfig, {
+        initialDelay: 5_000,
+        maxDelay: 5 * 60_000,
+        signal,
+        onError: (err, attempt, nextDelay) => {
+            const reason = err instanceof Error ? err.message : String(err);
+            logger.error(`Failed to fetch config from ${HOST} (attempt ${attempt}): ${reason}. Retrying in ${nextDelay / 1000} s`)
+        },
+    })
 
     const cameras = frigateConfig.cameras;
 
@@ -123,33 +121,29 @@ export const factory: FactoryFn<FrigateConfig> = async function (config, bridge,
         logger.debug("disconnected");
     });
 
+    const prefix = `${bridge.frigateMqtt.prefix}/`;
+    const snapshotSuffix = "/snapshot";
+    // When `objects.track` is not set, accept any object Frigate publishes a snapshot for
+    const trackedObjects = frigateConfig.objects?.track ? new Set(frigateConfig.objects.track) : undefined;
+
     client.on("message", function (topic, message) {
-        // logger.debug("message", topic);
+        if (topic === `${prefix}available`) {
+            plat.publishStatus(message.toString() === "online" ? DeviceStatus.ready : DeviceStatus.disconnected)
+            return;
+        }
 
-        const handle = topicParser(topic, message);
+        // {prefix}/{camera}/{object}/snapshot
+        if (!topic.startsWith(prefix) || !topic.endsWith(snapshotSuffix)) return;
+        const parts = topic.slice(prefix.length, -snapshotSuffix.length).split("/");
+        if (parts.length !== 2) return;
 
-        handle(`${bridge.frigateMqtt.prefix}/available`, async function (_topic, message) {
-            const status = message.toString() as "online" | "offline";
-            plat.publishStatus(status === "online" ? DeviceStatus.ready : DeviceStatus.disconnected)
-        });
-        Object.keys(cameras).forEach(cam_name => {
-            handle(`${bridge.frigateMqtt.prefix}/${cam_name}/(${frigateConfig.objects?.track?.join("|")})/snapshot`, async function (topic, message) {
-                cams[cam_name].setValue(message)
-            });
-        })
+        const [camName, objectName] = parts;
+        if (trackedObjects && !trackedObjects.has(objectName)) return;
+        if (!Object.hasOwn(cams, camName)) return;
+        cams[camName].setValue(message)
     })
 
-    return {
-        cleanUp: async function () {
-            await plat.disconnect()
-        },
-        healthCheck: function () {
-            return {
-                deviceId: plat.deviceId,
-                connected: plat.client.connected
-            }
-        }
-    }
+    return platformDevice(plat, logger, { cleanUp: () => client.endAsync() })
 }
 
 interface FrigateRemoteCamera {

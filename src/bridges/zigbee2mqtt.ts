@@ -163,15 +163,23 @@ export const factory: FactoryFn<Zigbee2MqttConfig> = function (config, bridge, l
                 });
         });
 
-        handle(`${bridge.zigbeeMqtt.prefix}/+`, function (_topic, message, [friendly_name]) {
-            const plat = instances.find(byIdOrName(friendly_name));
+        handle(`${bridge.zigbeeMqtt.prefix}/+`, function (topic, message, [friendly_name]) {
+            const plat = findInstance(friendly_name);
             if (!plat) return;
 
-            const data: { [key: string]: string | number | boolean } = JSON.parse(message.toString());
+            let data: unknown;
+            try {
+                data = JSON.parse(message.toString());
+            } catch {
+                logger.error(`Invalid Zigbee2MQTT message on ${topic}`);
+                return;
+            }
+            if (!data || typeof data !== "object" || Array.isArray(data)) return;
+
             Object.entries(data).forEach(([propertyId, value]) => {
                 plat.publishPropertyData(
                     propertyId,
-                    (_node, property) => {
+                    (_node, _property) => {
 
                         const device = globalData.devices.find((d) =>
                             d.friendly_name === friendly_name
@@ -185,21 +193,18 @@ export const factory: FactoryFn<Zigbee2MqttConfig> = function (config, bridge, l
 
                             return expose.propertyId === propertyId ? expose : acc
                         }, undefined);
-                        if (!exposes) return String(value);
-
-                        return exposes.translateForPlatform ? exposes.translateForPlatform(value) : String(value)
+                        if (exposes?.translateForPlatform) return exposes.translateForPlatform(value);
+                        return valueToString(value);
                     },
                 );
             });
         });
 
         handle(`${bridge.zigbeeMqtt.prefix}/+/availability`, function (_topic, message, [friendly_name]) {
-            const data: { state?: "online" | "offline" } = JSON.parse(message.toString());
-
-            const status = data.state === "online" ? DeviceStatus.ready : DeviceStatus.disconnected;
+            const status = parseAvailability(message.toString()) === "online" ? DeviceStatus.ready : DeviceStatus.disconnected;
             availabilityCache[friendly_name] = status;
 
-            const plat = instances.find(byIdOrName(friendly_name));
+            const plat = findInstance(friendly_name);
             if (!plat) return;
             plat.publishStatus(status)
         })
@@ -243,7 +248,7 @@ export const factory: FactoryFn<Zigbee2MqttConfig> = function (config, bridge, l
 
         // Backfill last known availability from cache
         Object.entries(availabilityCache).forEach(([friendly_name, status]) => {
-            const plat = instances.find(byIdOrName(friendly_name));
+            const plat = findInstance(friendly_name);
             if (!plat || !status) return;
 
             plat.publishStatus(status);
@@ -257,10 +262,17 @@ export const factory: FactoryFn<Zigbee2MqttConfig> = function (config, bridge, l
             }
 
             return zigbeeClient.publish(
-                `zigbee2mqtt/${friendly_name}/set`,
+                `${bridge.zigbeeMqtt.prefix}/${friendly_name}/set`,
                 JSON.stringify({ [propertyName]: value }),
             );
         }
+    }
+
+    /** Resolves a Zigbee2MQTT friendly name (or IEEE address) to its platform instance. */
+    function findInstance(friendlyName: string): Platform | undefined {
+        const device = globalData.devices.find((d) => d.friendly_name === friendlyName || d.ieee_address === friendlyName);
+        if (!device) return;
+        return instances.find((p) => Boolean(p.client) && p.deviceId === device.ieee_address);
     }
 
     async function shutdownDevices(instances: Platform[]) {
@@ -308,6 +320,19 @@ export const factory: FactoryFn<Zigbee2MqttConfig> = function (config, bridge, l
     }
 }
 
-function byIdOrName(friendlyName: string) {
-    return (p: Platform) => Boolean(p.client) && (p.deviceName === friendlyName || p.deviceId === friendlyName)
+function valueToString(value: unknown): string {
+    if (value !== null && typeof value === "object") return JSON.stringify(value);
+    return String(value);
+}
+
+/** Supports both JSON (`{"state":"online"}`) and legacy plain-text (`online`) availability payloads. */
+function parseAvailability(payload: string): string | undefined {
+    try {
+        const data: unknown = JSON.parse(payload);
+        if (typeof data === "string") return data;
+        if (data && typeof data === "object" && "state" in data && typeof data.state === "string") return data.state;
+        return undefined;
+    } catch {
+        return payload.trim();
+    }
 }

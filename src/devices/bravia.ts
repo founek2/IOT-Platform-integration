@@ -1,9 +1,9 @@
-import { exec } from "https://deno.land/x/exec@0.0.5/mod.ts";
 import { Platform, DeviceStatus, ComponentType, PropertyDataType } from "iot-platform/deno"
 import { FactoryFn, optional } from '../types.ts';
 import { z } from "zod";
+import { runCommand } from "../utils/command.ts";
 import { BraviaClient } from "./bravia/BraviaClient.ts"
-import { CallbackFn } from "iot-platform/deno";
+import { handleAction, platformDevice } from "../utils/device.ts";
 
 const ActionSchema = z.object({
     name: z.string(),
@@ -20,30 +20,7 @@ type BraviaConfig = z.infer<typeof Schema>;
 
 export const factory: FactoryFn<BraviaConfig> = function (config, device, logger, storage) {
     const bravia = new BraviaClient(device.braviaIp, device.braviaPsk);
-
-    // bravia.audio.getMethodTypes()
-    //     .then((info: any) => console.log(info))
-    //     .catch((error: any) => console.error(error));
-
-
-
     const plat = new Platform(device.id, config.userName, device.name, config.mqtt.uri, config.mqtt.port, storage);
-
-    function handleAction(cb: CallbackFn) {
-        const fn: CallbackFn = async (newValue): Promise<boolean | void> => {
-            try {
-                return await cb(newValue)
-            } catch (err: any) {
-                if (err.message?.includes('status code: 403'))
-                    logger.error('action failed, invalid pre-shared key.')
-                else logger.error('action failed. Error:', err)
-                plat.publishStatus(DeviceStatus.alert)
-                return false;
-            }
-        }
-
-        return fn;
-    }
 
     const nodeLight = plat.addNode('television', 'Televize', ComponentType.switch);
     const powerProperty = nodeLight.addProperty({
@@ -51,7 +28,7 @@ export const factory: FactoryFn<BraviaConfig> = function (config, device, logger
         dataType: PropertyDataType.boolean,
         name: 'TV',
         settable: true,
-        callback: handleAction(async (newValue) => {
+        callback: handleAction(plat, logger, async (newValue) => {
             if (newValue === 'true') await bravia.setPowerStatus(true);
             else await bravia.setPowerStatus(false);
             return true;
@@ -64,7 +41,7 @@ export const factory: FactoryFn<BraviaConfig> = function (config, device, logger
         format: '0:80',
         name: 'TV',
         settable: true,
-        callback: handleAction(async (newValue) => {
+        callback: handleAction(plat, logger, async (newValue) => {
             await bravia.setVolume(newValue);
             return true
         })
@@ -75,7 +52,7 @@ export const factory: FactoryFn<BraviaConfig> = function (config, device, logger
         dataType: PropertyDataType.boolean,
         name: 'Ztlumit',
         settable: true,
-        callback: handleAction(async (newValue) => {
+        callback: handleAction(plat, logger, async (newValue) => {
             if (newValue == "true")
                 await bravia.muteSpeaker()
             else
@@ -91,15 +68,15 @@ export const factory: FactoryFn<BraviaConfig> = function (config, device, logger
             format: [...device.braviaActions.map(v => v.name), "stop"].join(","),
             name: 'Zobrazit',
             settable: true,
-            callback: handleAction(async (newValue) => {
+            callback: handleAction(plat, logger, async (newValue) => {
                 const action = device.braviaActions?.find(v => v.name === newValue)
                 if (action) {
-                    await exec(`catt --device ${device.braviaIp} cast_site "${action.url}"`)
+                    await runCommand("catt", ["--device", device.braviaIp, "cast_site", action.url])
                     return true
                 }
 
                 if (newValue === "stop") {
-                    await exec(`catt --device ${device.braviaIp} stop`)
+                    await runCommand("catt", ["--device", device.braviaIp, "stop"])
                     return true
                 }
 
@@ -128,42 +105,6 @@ export const factory: FactoryFn<BraviaConfig> = function (config, device, logger
         }
     }
 
-    syncPlatform();
-    const syncInterval = setInterval(syncPlatform, 3 * 60 * 1000);
-
-    return {
-        cleanUp: function () {
-            clearInterval(syncInterval)
-            plat.disconnect()
-        },
-        healthCheck: function () {
-            return {
-                deviceId: plat.deviceId,
-                connected: plat.client.connected
-            }
-        }
-    };
+    return platformDevice(plat, logger, { poll: { fn: syncPlatform, interval: 3 * 60 * 1000 } });
 }
 
-
-// async function main() {
-//   console.log(await getVolume());
-//   console.log(await getPowerStatus());
-//   console.log(setPowerStatus(true));
-//   console.log(await bravia.system.invoke('getPowerSavingMode'));
-// }
-// setPowerStatus(false);
-// main();
-
-// bravia.system
-//   .getMethodTypes()
-//   .then((methods) => console.log(...methods.map((m) => m.methods)))
-//   .catch((error) => console.error(error));
-
-// Retrieves all the available IRCC commands from the TV.
-// bravia.system
-//   .invoke('getRemoteControllerInfo')
-//   .then((commands) => console.log(commands))
-//   .catch((error) => console.error(error));
-
-// Queries the volume info.

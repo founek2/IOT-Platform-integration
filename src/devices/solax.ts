@@ -1,48 +1,19 @@
 import { z } from "zod";
 import { Platform, ComponentType, PropertyDataType, PropertyClass } from "iot-platform/deno"
-import fetch from 'npm:node-fetch@3.3.2';
 import { FactoryFn } from '../types.ts';
+import { platformDevice } from "../utils/device.ts";
 
 const MIN_6 = 6 * 60 * 1000; /* ms */
-// const SEC_10 = 10 * 1000; /* ms */
-// const API_TOKEN = Deno.env.get("API_TOKEN");
-// const REGISTRATION_NUMBER = Deno.env.get("REGISTRATION_NUMBER");
-// const MQTT_PASSWORD = Deno.env.get("SOLAX_MQTT_PASSWORD");
-
-// assert(API_TOKEN, 'missing env API_TOKEN');
-// assert(REGISTRATION_NUMBER, 'missing env REGISTRATION_NUMBER');
-// assert(MQTT_PASSWORD, 'missing env SOLAX_MQTT_PASSWORD');
 
 export const Schema = z.object({
     solaxApiKey: z.string(),
     solaxRegistrationNumber: z.string(),
     solaxMqttPassword: z.string(),
 })
-type IntexConfig = z.infer<typeof Schema>;
+type SolaxConfig = z.infer<typeof Schema>;
 
 
-export const factory: FactoryFn<IntexConfig> = function (config, device, logger, storage) {
-    // const client = mqtt.connect('mqtt://mqtt002.solaxcloud.com', {
-    //     username: device.solaxRegistrationNumber,
-    //     password: device.solaxMqttPassword,
-    //     port: 2901,
-    // });
-
-    // client.on('connect', function () {
-    //     logger.debug('connected');
-    //     client.subscribe('loc/tsp/SYSGQEJMDS', function (err) {
-    //         if (err) {
-    //             console.error(err);
-    //         }
-    //     });
-    // });
-
-    // client.on('message', function (topic, message) {
-    //     // wait for Solax to sync their API
-    //     logger.debug(`got message, sync in ${SEC_10} seconds`);
-    //     setTimeout(() => syncPlatform(), SEC_10);
-    // });
-
+export const factory: FactoryFn<SolaxConfig> = function (config, device, logger, storage) {
     interface SolaxResponse {
         success: boolean;
         exception: string;
@@ -215,27 +186,11 @@ export const factory: FactoryFn<IntexConfig> = function (config, device, logger,
                 ((data.powerdc1 || 0) + (data.powerdc2 || 0) + (data.powerdc3 || 0) + (data.powerdc4 || 0)).toFixed(0)
             );
         } catch (err) {
-            console.error(err);
+            logger.error("Failed to sync", err);
         }
     }
 
     plat.init();
 
-    syncPlatform();
-    const syncInterval = setInterval(() => {
-        syncPlatform();
-    }, MIN_6);
-
-    return {
-        cleanUp: function () {
-            clearInterval(syncInterval)
-            plat.disconnect()
-        },
-        healthCheck: function () {
-            return {
-                deviceId: plat.deviceId,
-                connected: plat.client.connected
-            }
-        }
-    };
+    return platformDevice(plat, logger, { poll: { fn: syncPlatform, interval: MIN_6 } });
 }

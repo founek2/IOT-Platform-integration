@@ -243,6 +243,7 @@ Deno.test({
                     setItem: (key, value) => { stored.set(key, value); },
                     removeItem: (key) => { stored.delete(key); },
                 },
+                new AbortController().signal,
             );
             await waitFor(() => clients.length === 2);
             await waitFor(() => publications.some((p) => p.topic.endsWith("/e1-c1037-a0") && p.value === "2111"));
@@ -457,6 +458,7 @@ Deno.test({
                     setItem: (key, value) => { stored.set(key, value); },
                     removeItem: (key) => { stored.delete(key); },
                 },
+                new AbortController().signal,
             );
             await waitFor(() => requests.filter((request) => request.args.command_name === "setDstOffset").length > dstCount);
             assert.equal(requests.filter((request) => request.args.command_name === "setTimeZone").length, zoneCount);

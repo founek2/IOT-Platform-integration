@@ -2,15 +2,16 @@ import { Platform, DeviceStatus, ComponentType, PropertyDataType, PropertyClass 
 import { FactoryFn } from '../types.ts';
 import { z } from "zod";
 import { UsspaClient } from "./usspa/usspaClient.ts";
+import { platformDevice } from "../utils/device.ts";
 
 export const Schema = z.object({
     usspaSerialNumber: z.string(),
     usspaPassword: z.string(),
 })
 
-type YamahaConfig = z.infer<typeof Schema>;
+type UsspaConfig = z.infer<typeof Schema>;
 
-export const factory: FactoryFn<YamahaConfig> = function (config, device, logger, storage) {
+export const factory: FactoryFn<UsspaConfig> = function (config, device, logger, storage) {
     const usspa = new UsspaClient(device.usspaSerialNumber, device.usspaPassword);
 
     const plat = new Platform(device.id, config.userName, device.name, config.mqtt.uri, config.mqtt.port, storage);
@@ -27,16 +28,6 @@ export const factory: FactoryFn<YamahaConfig> = function (config, device, logger
         },
     });
 
-    // const switchProperty = nodeLight.addProperty({
-    //     propertyId: 'switch',
-    //     dataType: PropertyDataType.boolean,
-    //     name: 'Ohřev',
-    //     settable: true,
-    //     callback: function () {
-
-    //         return false;
-    //     },
-    // });
     const bubblesProperty = nodeLight.addProperty({
         propertyId: 'bubbles',
         dataType: PropertyDataType.boolean,
@@ -71,7 +62,7 @@ export const factory: FactoryFn<YamahaConfig> = function (config, device, logger
         name: 'Ohřev',
     });
 
-    const errorProperty = nodeLight.addProperty({
+    nodeLight.addProperty({
         propertyId: 'error',
         dataType: PropertyDataType.string,
         name: 'Chyba',
@@ -102,6 +93,11 @@ export const factory: FactoryFn<YamahaConfig> = function (config, device, logger
 
     async function syncPlatform() {
         try {
+            if (!usspa.lastLoginAt && !(await usspa.login())) {
+                logger.error("Failed to login, probably invalid password");
+                return;
+            }
+
             const data = await usspa.sync()
             if (!data) return;
 
@@ -119,26 +115,5 @@ export const factory: FactoryFn<YamahaConfig> = function (config, device, logger
         }
     }
 
-    async function login() {
-        const result = await usspa.login()
-        if (!result) {
-            logger.error("Failed to login, probably invalid password");
-        }
-    }
-
-    login().then(() => syncPlatform())
-    const syncInterval = setInterval(syncPlatform, 5 * 60 * 1000);
-
-    return {
-        cleanUp: function () {
-            clearInterval(syncInterval)
-            plat.disconnect()
-        },
-        healthCheck: function () {
-            return {
-                deviceId: plat.deviceId,
-                connected: plat.client.connected
-            }
-        }
-    };
+    return platformDevice(plat, logger, { poll: { fn: syncPlatform, interval: 5 * 60 * 1000 } });
 }
