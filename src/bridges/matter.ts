@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { MatterClient, parseBigIntAwareJson, toBigIntAwareJson, type MatterNode, type MatterNodeEvent } from "@matter-server/ws-client";
-import { ComponentType, DeviceCommand, DeviceStatus, Platform, Property, PropertyDataType } from "iot-platform/deno";
-import type { MqttClient } from "mqtt";
+import { ComponentType, DeviceStatus, Platform, Property, PropertyDataType } from "iot-platform/deno";
 import { withDefault, type FactoryFn } from "../types.ts";
 import { endpointName, endpointType, mapEvent, mapProperties, propertyValue, type MatterProperty } from "./matter/mapping.ts";
 import { isTimeZone, matterTime, timeZoneSchedule, type TimeZone } from "./matter/time.ts";
@@ -48,10 +47,10 @@ export const factory: FactoryFn<MatterConfig> = (config, bridge, logger, storage
     const timeSchedules = new Map<string, { zone: TimeZone; timer?: ReturnType<typeof setTimeout> }>();
     const unconfirmedTimeZone = "unconfirmed";
 
-    function publishProperty(property: Property, value: string, force = false) {
+    function publishProperty(property: Property, value: string) {
         const now = performance.now();
         const previous = lastPublications.get(property);
-        if (!force && previous && previous.value === value && now - previous.time < REPEAT_INTERVAL) return;
+        if (previous && previous.value === value && now - previous.time < REPEAT_INTERVAL) return;
         property.setValue(value);
         if (property.client && property.propertyTopic && !property.client.disconnected && !property.client.disconnecting) {
             lastPublications.set(property, { value, time: now });
@@ -124,63 +123,22 @@ export const factory: FactoryFn<MatterConfig> = (config, bridge, logger, storage
     const status = pairingNode.addProperty({
         propertyId: "status", name: "Pairing status", dataType: PropertyDataType.string,
     });
-    const code = pairingNode.addProperty({
+    pairingNode.addProperty({
         propertyId: "code", name: "Matter pairing code", dataType: PropertyDataType.string,
-        settable: true, retained: false,
-    });
-
-    // The SDK's standard message listeners log incoming payloads, including pairing codes.
-    code.subscribe = (nodePrefix: string, mqttClient: MqttClient) => {
-        const topic = `${nodePrefix}/${code.propertyId}/set`;
-        mqttClient.subscribe(topic);
-        mqttClient.on("message", (incoming, payload, packet) => {
-            if (incoming !== topic) return;
-            if (packet.retain) {
+        // sensitive: the SDK never logs the code (Matter Server error details may contain it too, see commission)
+        settable: true, retained: false, sensitive: true,
+        callback: (value, { retained }) => {
+            if (retained) {
                 logger.error("Ignoring retained Matter pairing code");
                 status.setValue("Retained pairing codes are not accepted");
-                return;
+            } else {
+                void commission(value);
             }
-            void commission(payload.toString());
-        });
-    };
-    pairing.connect = () => {
-        if (!pairing.meta) {
-            logger.error("Cannot connect Matter pairing device without an IoT API key");
-            return;
-        }
-        pairing.prefix = `v2/${pairing.userName}`;
-        pairing.createMqttInstance(`device=${pairing.userName}/${pairing.deviceId}`, pairing.meta.apiKey, (mqttClient) => {
-            pairing.publishStatus(DeviceStatus.init);
-            const prefix = pairing.getDevicePrefix();
-            mqttClient.subscribe(`${prefix}/$cmd/set`);
-            pairing.advertise();
-            pairing.nodes.forEach((node) => {
-                node.subscribe(prefix, mqttClient);
-                node.updateClient(prefix, mqttClient);
-            });
-            mqttClient.on("message", (topic, payload) => {
-                if (topic !== `${prefix}/$cmd/set`) return;
-                const command = payload.toString();
-                if (command === DeviceCommand.restart || command === DeviceCommand.reset) {
-                    pairing.publishStatus(DeviceStatus.disconnected);
-                    mqttClient.end();
-                    if (command === DeviceCommand.reset) {
-                        pairing.forgot();
-                        pairing.connectPairing();
-                    } else {
-                        pairing.connect();
-                    }
-                }
-            });
-            mqttClient.on("error", (error) => logger.error("Matter pairing MQTT error", error));
-            mqttClient.on("connect", () => {
-                pairing.emit("connect", mqttClient);
-                pairing.publishStatus(connected ? DeviceStatus.ready : DeviceStatus.disconnected);
-            });
-            mqttClient.on("disconnect", () => pairing.publishStatus(DeviceStatus.lost));
-            pairing.publishStatus(connected ? DeviceStatus.ready : DeviceStatus.disconnected);
-        });
-    };
+            return false;
+        },
+    });
+    // The SDK publishes `ready` on every (re)connect; the bridge is only ready while the Matter Server is.
+    pairing.on("connect", () => { if (!connected) pairing.publishStatus(DeviceStatus.disconnected); });
     pairing.init();
 
     async function commission(value: string) {
@@ -413,21 +371,27 @@ export const factory: FactoryFn<MatterConfig> = (config, bridge, logger, storage
                 properties.set(definition.path, { definition, property });
             }
         }
+        // On every (re)connect the SDK republishes the last values and `ready`: record that for the repeat
+        // throttle and only correct the status when the node or the Matter Server is unavailable.
         platform.on("connect", () => {
-            const latest = client.nodes[id];
-            if (latest) publishNode({ platform, signature, properties }, latest, true);
+            const now = performance.now();
+            for (const { property } of properties.values()) {
+                if (property.value !== undefined) lastPublications.set(property, { value: String(property.value), time: now });
+            }
+            if (connected && client.nodes[id]?.available) lastStatuses.set(platform, { value: DeviceStatus.ready, time: now });
+            else publishDeviceStatus(platform, DeviceStatus.disconnected, true);
         });
         return { platform, signature, properties };
     }
 
-    function publishNode(instance: DeviceInstance, node: MatterNode, force = false) {
-        publishDeviceStatus(instance.platform, connected && node.available ? DeviceStatus.ready : DeviceStatus.disconnected, force);
+    function publishNode(instance: DeviceInstance, node: MatterNode) {
+        publishDeviceStatus(instance.platform, connected && node.available ? DeviceStatus.ready : DeviceStatus.disconnected);
         for (const [path, { definition, property }] of instance.properties) {
             if (definition.command === "time-zone" &&
                 storage.getItem(timeKey(String(node.node_id), definition.endpoint)) === unconfirmedTimeZone) continue;
             const value = propertyValue(definition, node.attributes[path]);
-            if (value !== undefined) publishProperty(property, value, force);
-            else if (node.attributes[path] === null) publishProperty(property, "", force);
+            if (value !== undefined) publishProperty(property, value);
+            else if (node.attributes[path] === null) publishProperty(property, "");
         }
     }
 
@@ -485,16 +449,22 @@ export const factory: FactoryFn<MatterConfig> = (config, bridge, logger, storage
         events.set(definition.path, definition);
         enqueue(async () => {
             await syncDevices();
-            const property = devices.get(id)?.properties.get(definition.path)?.property;
-            if (!property || !connected) {
+            const instance = devices.get(id);
+            const property = instance?.properties.get(definition.path)?.property;
+            if (!instance || !property || !connected) {
                 logger.warning(`Could not forward Matter event on node ${id}`);
                 return;
             }
-            property.setValue(toBigIntAwareJson({
+            const value = toBigIntAwareJson({
                 event_number: event.event_number, timestamp: event.timestamp, timestamp_type: event.timestamp_type,
                 data: event.data,
-            }));
-            property.value = undefined;
+            });
+            property.setValue(value);
+            // Events are one-shot: never republish them on reconnect. A value set while the client is still
+            // connecting (e.g. the device was just recreated for this event) is sent on the next connect.
+            const forget = () => { if (property.value === value) property.value = undefined; };
+            if (instance.platform.client?.connected) forget();
+            else instance.platform.once("connect", forget);
         });
     });
     client.addEventListener("connection_lost", () => {

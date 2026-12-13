@@ -42,6 +42,8 @@ interface Hooks {
     override?: Record<string, { name?: string }>;
     guest?: boolean;
     publishError?: Error;
+    /** Runs while the SDK creates a device client (synchronously inside Platform.init). */
+    create?: (client: MqttClient) => void;
 }
 
 async function withBridge(
@@ -65,6 +67,7 @@ async function withBridge(
         subscribe: prototype.subscribe,
         end: prototype.end,
         endAsync: prototype.endAsync,
+        on: prototype.on,
         translate: Object.getOwnPropertyDescriptor(deepl.Translator.prototype, "translateText")!,
     };
     const clients: MqttClient[] = [];
@@ -87,8 +90,12 @@ async function withBridge(
             conflicts.push(id);
         }
         this.connected = true;
+        // Behave like a broker: the SDK connects manually and runs its connect sequence on CONNACK.
+        // deno-lint-ignore no-explicit-any
+        this.stream = { destroy: () => { this.connected = false; } } as any;
         clients.push(this);
         events.push(`connect:${id}`);
+        queueMicrotask(() => this.connected && this.emit("connect", { cmd: "connack", sessionPresent: false, returnCode: 0 }));
         return this;
     };
     prototype.publish = function (
@@ -104,6 +111,15 @@ async function withBridge(
         return this;
     };
     prototype.subscribe = function () { return this; };
+    // MqttClient registers its first listener in the constructor, which runs inside Platform.init.
+    const created = new WeakSet<MqttClient>();
+    prototype.on = function (this: MqttClient, ...args: Parameters<MqttClient["on"]>) {
+        if (!created.has(this)) {
+            created.add(this);
+            hooks.create?.(this);
+        }
+        return originals.on.apply(this, args);
+    } as MqttClient["on"];
     prototype.end = function () {
         this.connected = false;
         this.disconnected = true;
@@ -155,6 +171,9 @@ async function withBridge(
             });
         };
         message(`${prefix}/bridge/state`, { state: "online" });
+        // The SDK connects the pairing device asynchronously; let its CONNACK sequence run.
+        await waitFor(() => clients.length === 2);
+        await new Promise((resolve) => setTimeout(resolve, 0));
         await test({
             bridge,
             send: (devices) => message(`${prefix}/bridge/devices`, devices),
@@ -169,6 +188,7 @@ async function withBridge(
             prototype.subscribe = originals.subscribe;
             prototype.end = originals.end;
             prototype.endAsync = originals.endAsync;
+            delete (prototype as { on?: unknown }).on;
             Object.defineProperty(deepl.Translator.prototype, "translateText", originals.translate);
         }
     }
@@ -277,7 +297,7 @@ Deno.test("failed parallel builds wait for pending devices before cleanup", asyn
             translations++;
             if (text === "Temperature three") await gate.promise;
         },
-        publish: (client) => {
+        create: (client) => {
             if (!failed && client.options.clientId === "mqttjs_two") {
                 failed = true;
                 throw new Error("Initialization failed");
@@ -294,7 +314,7 @@ Deno.test("failed parallel builds wait for pending devices before cleanup", asyn
         } finally {
             gate.resolve();
         }
-        await waitFor(() => errors.length === 1 && clients.length === 8);
+        await waitFor(() => errors.length === 1 && clients.length === 7);
         assert(events.indexOf("end:mqttjs_three") < events.lastIndexOf("connect:mqttjs_one"));
         await bridge.cleanUp();
         assert(clients.every((client) => !client.connected));
@@ -354,7 +374,7 @@ Deno.test("device updates rebuild sequentially and skip queued identical lists",
 Deno.test("a failed partial build is disconnected and an identical update retries", async () => {
     let fail = true;
     await withBridge({
-        publish: (client) => {
+        create: (client) => {
             if (fail && client.options.clientId === "mqttjs_two") {
                 fail = false;
                 throw new Error("Initialization failed");
@@ -363,12 +383,12 @@ Deno.test("a failed partial build is disconnected and an identical update retrie
     }, async ({ bridge, send, clients, errors, conflicts }) => {
         send([device("one"), device("two")]);
         await waitFor(() => errors.length === 1);
-        assert.equal(clients.length, 4);
+        assert.equal(clients.length, 3);
         assert(clients.slice(2).every((client) => !client.connected));
         assert.deepEqual(bridge.healthCheck(), [{ deviceId: "zigbee", connected: true }]);
 
         send([device("one"), device("two")]);
-        await waitFor(() => clients.length === 6);
+        await waitFor(() => clients.length === 5);
         await bridge.cleanUp();
         assert(clients.every((client) => !client.connected));
         assert.deepEqual(conflicts, []);
@@ -401,11 +421,11 @@ Deno.test("shutdown waits for an active build, drops queued updates and ignores 
     });
 });
 
-Deno.test("failed partial-build cleanup keeps clients tracked for the next retry", async () => {
+Deno.test("a failed graceful disconnect during partial-build cleanup still drops the client", async () => {
     let failBuild = true;
     let failCleanup = true;
     await withBridge({
-        publish: (client) => {
+        create: (client) => {
             if (failBuild && client.options.clientId === "mqttjs_two") {
                 failBuild = false;
                 throw new Error("Initialization failed");
@@ -413,6 +433,7 @@ Deno.test("failed partial-build cleanup keeps clients tracked for the next retry
         },
         end: (client) => {
             if (failCleanup && client.options.clientId === "mqttjs_one") {
+                failCleanup = false;
                 throw new Error("Cleanup failed");
             }
         },
@@ -420,30 +441,26 @@ Deno.test("failed partial-build cleanup keeps clients tracked for the next retry
         send([device("one"), device("two")]);
         await waitFor(() => errors.length === 1);
         assert(errors[0][1] instanceof AggregateError);
-        assert.equal(clients.find((client) => client.options.clientId === "mqttjs_one")?.connected, true);
-        assert.equal(clients.find((client) => client.options.clientId === "mqttjs_two")?.connected, false);
-        assert.deepEqual(bridge.healthCheck(), [
-            { deviceId: "zigbee", connected: true },
-            { deviceId: "one", connected: true },
-            { deviceId: "two", connected: false },
-        ]);
+        assert.equal(clients.find((client) => client.options.clientId === "mqttjs_one")?.connected, false);
+        assert(!clients.some((client) => client.options.clientId === "mqttjs_two"));
+        assert.deepEqual(bridge.healthCheck(), [{ deviceId: "zigbee", connected: true }]);
 
-        failCleanup = false;
         send([device("one"), device("two")]);
-        await waitFor(() => clients.length === 6);
+        await waitFor(() => clients.length === 5);
         await bridge.cleanUp();
         assert(clients.every((client) => !client.connected));
         assert.deepEqual(conflicts, []);
     });
 });
 
-Deno.test("a failed disconnect prevents replacement clients until a later successful retry", async () => {
+Deno.test("a failed graceful disconnect drops the connection before its replacement connects", async () => {
     let fail = true;
     let secondClosing = false;
     const gate = Promise.withResolvers<void>();
     await withBridge({
         end: async (client) => {
             if (fail && client.options.clientId === "mqttjs_one") {
+                fail = false;
                 throw new Error("Disconnect failed");
             }
             if (client.options.clientId === "mqttjs_two") {
@@ -457,18 +474,14 @@ Deno.test("a failed disconnect prevents replacement clients until a later succes
         send([device("one", "updated"), device("two", "updated")]);
         await waitFor(() => secondClosing);
         try {
-            assert.equal(errors.length, 0, "Shutdown must settle every client before reporting failure");
-            assert.equal(clients.length, 4);
+            assert.equal(clients.length, 4, "No replacement may connect before every old client is closed");
+            assert.equal(clients.find((client) => client.options.clientId === "mqttjs_one")?.connected, false);
         } finally {
             gate.resolve();
         }
-        await waitFor(() => errors.length === 1);
-        assert.equal(clients.length, 4);
-        assert(events.includes("end:mqttjs_two"));
-
-        fail = false;
-        send([device("one"), device("two")]);
         await waitFor(() => clients.length === 6);
+        assert(events.includes("end:mqttjs_two"));
+        assert.deepEqual(errors, []);
         await bridge.cleanUp();
         assert(clients.every((client) => !client.connected));
         assert.deepEqual(conflicts, []);
@@ -575,7 +588,9 @@ Deno.test("pairing switch caches state before the control device is paired", asy
         clients[1].emit("message", topic, Buffer.from("test"), {
             cmd: "publish", topic, payload: Buffer.from("test"), qos: 0, dup: false, retain: false,
         });
-        assert.equal(clients.length, 3);
+        await waitFor(() => clients.length === 3);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.equal(clients[1].connected, false, "The guest client must be closed before the paired one connects");
         assert.equal(publications.filter((entry) => entry.topic === "v2/test/zigbee/pairing/power").at(-1)?.payload, "true");
     });
 });
@@ -614,5 +629,23 @@ Deno.test("custom prefix, override names, object values and legacy availability 
 
         raw("custom/zigbee/one", "{not json");
         assert.deepEqual(errors, [["Invalid Zigbee2MQTT message on custom/zigbee/one"]]);
+    });
+});
+
+Deno.test("state keys without an expose are skipped: OTA `update` silently, others at debug level", async () => {
+    await withBridge({}, async ({ send, message, clients, publications, errors, debug }) => {
+        send([device("one")]);
+        await waitFor(() => clients.length === 3);
+        const before = publications.length;
+        message("zigbee2mqtt/one", {
+            temperature: 23,
+            external_humidity: 73.2,
+            update: { installed_version: 4101, latest_version: 4101, state: "idle" },
+        });
+        assert.deepEqual(publications.slice(before).map(({ topic, payload }) => [topic, payload]),
+            [["v2/test/one/node/temperature", "23"]]);
+        assert.deepEqual(errors, []);
+        const ignored = debug.map((entry) => String(entry[0])).filter((line) => line.startsWith("Ignoring"));
+        assert.deepEqual(ignored, ["Ignoring one.external_humidity: no matching expose"]);
     });
 });

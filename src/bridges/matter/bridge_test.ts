@@ -224,7 +224,15 @@ Deno.test({
             error: (...args) => { errors.push(args.join(" ")); return []; },
             debug: (...args) => { debug.push(args.join(" ")); return []; },
         };
-        prototype.connect = function () { this.connected = true; clients.push(this); return this; };
+        // Behave like a broker: the SDK connects manually and runs its connect sequence on CONNACK.
+        prototype.connect = function () {
+            this.connected = true;
+            // deno-lint-ignore no-explicit-any
+            this.stream = { destroy() {} } as any;
+            clients.push(this);
+            queueMicrotask(() => this.emit("connect", { cmd: "connack", sessionPresent: false, returnCode: 0 }));
+            return this;
+        };
         prototype.publish = function (topic, value) {
             publications.push({ topic, value: value.toString() });
             return this;
@@ -444,8 +452,10 @@ Deno.test({
             const temperaturesBeforeReconnect = count(temperatureTopic);
             const statusesBeforeMqttReconnect = count(stateTopic);
             device.emit("connect", { cmd: "connack", sessionPresent: false, returnCode: 0 });
+            // The SDK republishes the last value once and goes init -> ready; the bridge adds nothing.
             assert.equal(count(temperatureTopic), temperaturesBeforeReconnect + 1);
-            assert.equal(count(stateTopic), statusesBeforeMqttReconnect + 1);
+            assert.deepEqual(publications.filter((p) => p.topic === stateTopic).slice(statusesBeforeMqttReconnect)
+                .map((p) => p.value), ["init", "ready"]);
             await bridge.cleanUp();
             bridge = undefined;
             const dstCount = requests.filter((request) => request.args.command_name === "setDstOffset").length;

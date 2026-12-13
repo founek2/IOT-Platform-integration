@@ -81,17 +81,10 @@ export const factory: FactoryFn<Zigbee2MqttConfig> = function (config, bridge, l
             return false;
         },
     });
-    const createPairingClient = pairing.createMqttInstance;
-    pairing.createMqttInstance = (username, password, applyListeners) => {
-        createPairingClient(username, password, (client) => {
-            applyListeners(client);
-            const updateStatus = () => {
-                if (!closing) pairing.publishStatus(zigbeeClient.connected && zigbeeOnline ? DeviceStatus.ready : DeviceStatus.disconnected);
-            };
-            client.on("connect", updateStatus);
-            client.on("reconnect", updateStatus);
-        });
-    };
+    // The SDK publishes `ready` on every (re)connect; the bridge is only ready while Zigbee2MQTT is online.
+    pairing.on("connect", () => {
+        if (!closing) pairing.publishStatus(zigbeeClient.connected && zigbeeOnline ? DeviceStatus.ready : DeviceStatus.disconnected);
+    });
     pairing.init();
     pairing.publishStatus(DeviceStatus.disconnected);
 
@@ -176,26 +169,23 @@ export const factory: FactoryFn<Zigbee2MqttConfig> = function (config, bridge, l
             }
             if (!data || typeof data !== "object" || Array.isArray(data)) return;
 
+            const device = globalData.devices.find((d) => d.friendly_name === friendly_name || d.ieee_address === friendly_name);
+            const exposes = new Map<string, TransformedExpose>();
+            for (const expose of device?.definition?.exposes ?? []) {
+                for (const item of 'features' in expose ? expose.features : [expose]) exposes.set(item.propertyId, item);
+            }
+
             Object.entries(data).forEach(([propertyId, value]) => {
+                const expose = exposes.get(propertyId);
+                // Zigbee2MQTT state routinely carries keys without an expose: `update` (OTA status), deprecated
+                // aliases and leftovers kept in its saved state (e.g. features hidden after a firmware update).
+                if (!expose) {
+                    if (propertyId !== "update") logger.debug(`Ignoring ${friendly_name}.${propertyId}: no matching expose`);
+                    return;
+                }
                 plat.publishPropertyData(
                     propertyId,
-                    (_node, _property) => {
-
-                        const device = globalData.devices.find((d) =>
-                            d.friendly_name === friendly_name
-                        );
-
-                        const exposes = device?.definition?.exposes.reduce<TransformedExpose | undefined>((acc, expose) => {
-                            if ('features' in expose) {
-                                const found = expose.features.find(expose => expose.propertyId === propertyId)
-                                return found || acc;
-                            }
-
-                            return expose.propertyId === propertyId ? expose : acc
-                        }, undefined);
-                        if (exposes?.translateForPlatform) return exposes.translateForPlatform(value);
-                        return valueToString(value);
-                    },
+                    expose.translateForPlatform ? expose.translateForPlatform(value) : valueToString(value),
                 );
             });
         });

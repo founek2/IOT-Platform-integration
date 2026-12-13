@@ -59,9 +59,9 @@ export function startPolling(fn: () => unknown, interval: number, logger: Logger
  * and the value is not confirmed.
  */
 export function handleAction(plat: Platform, logger: Logger, cb: CallbackFn): CallbackFn {
-    return async (newValue) => {
+    return async (newValue, meta) => {
         try {
-            return await cb(newValue);
+            return await cb(newValue, meta);
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             if (message.includes("status code: 403")) logger.error("action failed, invalid pre-shared key.");
