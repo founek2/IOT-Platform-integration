@@ -1,6 +1,6 @@
-import { Logger } from "iot-platform/deno"
+import { Logger } from "./logger.ts";
 import { z } from "zod";
-import { ILocalStorage } from "iot-platform/storage.ts";
+import { ILocalStorage } from "client-sdk/storage.ts";
 
 export enum ModuleType {
     devices = "devices",

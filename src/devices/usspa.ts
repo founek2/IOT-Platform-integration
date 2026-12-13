@@ -1,4 +1,4 @@
-import { Platform, DeviceStatus, ComponentType, PropertyDataType, PropertyClass } from "iot-platform/deno"
+import { Platform, DeviceStatus, ComponentType, PropertyDataType, PropertyClass } from "client-sdk";
 import { FactoryFn } from '../types.ts';
 import { z } from "zod";
 import { UsspaClient } from "./usspa/usspaClient.ts";

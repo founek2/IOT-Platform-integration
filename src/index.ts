@@ -2,7 +2,7 @@ import { parse as parseYaml } from "@std/yaml";
 import { parseArgs } from "@std/cli/parse-args";
 import { Config, Module, SchemaGeneral, ConfigDevice, FactoryReturn, ModuleType } from "./types.ts";
 import { z } from "zod";
-import { Logger, logger } from "iot-platform/deno"
+import { Logger, logger } from "./logger.ts";
 import { startHealthcheckServer } from "./server.ts";
 import { LocalStorage } from "./localstorage.ts";
 

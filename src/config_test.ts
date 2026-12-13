@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { PropertyDataType } from "iot-platform/deno";
+import { PropertyDataType } from "client-sdk";
 import { SchemaGeneral } from "./types.ts";
 import { Schema as ZigbeeSchema } from "./bridges/zigbee2mqtt.ts";
 import { Schema as FrigateSchema } from "./bridges/frigate.ts";

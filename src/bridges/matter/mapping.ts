@@ -1,4 +1,4 @@
-import { ComponentType, PropertyClass, PropertyDataType } from "iot-platform/deno";
+import { ComponentType, PropertyClass, PropertyDataType } from "client-sdk";
 import { AttributeModel, CommandModel, DeviceClassification, EventModel, Matter, Metatype, type ValueModel } from "@matter/model";
 import { toBigIntAwareJson, type MatterNode } from "@matter-server/ws-client";
 

@@ -5,15 +5,20 @@
     "test": "deno test -A",
     "check": "deno check src/"
   },
+  "unstable": [
+    "sloppy-imports"
+  ],
   "imports": {
     "@matter-server/ws-client": "npm:@matter-server/ws-client@1.6.0",
     "@matter/model": "npm:@matter/model@0.18.1-alpha.0-20261114-e4326a175",
     "@std/assert": "jsr:@std/assert@^1.0.18",
     "@std/cli": "jsr:@std/cli@^1.0.24",
     "@std/yaml": "jsr:@std/yaml@^1.0.10",
-    "mqtt": "npm:mqtt@^5.15.0",
-    "iot-platform/deno": "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/mod.ts",
-    "iot-platform/": "https://raw.githubusercontent.com/founek2/IOT-Platform-deno/master/src/",
+    "mqtt": "npm:mqtt@^5.16.0",
+    "client-sdk": "./vendor/iot-platform/modules/client-sdk/src/index.ts",
+    "client-sdk/": "./vendor/iot-platform/modules/client-sdk/src/",
+    "common/logger": "./vendor/iot-platform/modules/common/src/logger/index.ts",
+    "buffer": "node:buffer",
     "zod": "npm:zod@^4.6.7",
     "prusa-link": "npm:@jamesgopsill/prusa-link@0.1.2",
     "deepl-node": "npm:deepl-node@1.24.0",

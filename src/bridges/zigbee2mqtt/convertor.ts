@@ -1,4 +1,4 @@
-import { PropertyDataType, PropertyArgs } from "iot-platform/deno"
+import { PropertyDataType, PropertyArgs } from "client-sdk";
 import { Generic, Option } from "./types/exposes.ts";
 import { Device } from "./types/device.ts";
 import xyz from "color-space/xyz.js"

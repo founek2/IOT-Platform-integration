@@ -1,4 +1,4 @@
-import { Platform, ComponentType, PropertyDataType } from "iot-platform/deno"
+import { Platform, ComponentType, PropertyDataType } from "client-sdk";
 import { FactoryFn, optional, withDefault } from '../types.ts';
 import { z } from "zod";
 import { runCommand } from "../utils/command.ts";

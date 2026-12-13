@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import mqtt, { type MqttClient } from "mqtt";
 import * as deepl from "deepl-node";
-import { type Logger } from "iot-platform/deno";
+import { type Logger } from "../../logger.ts";
 import { factory } from "../zigbee2mqtt.ts";
 import { LocalStorage } from "../../localstorage.ts";
 import { translate } from "./translate.ts";

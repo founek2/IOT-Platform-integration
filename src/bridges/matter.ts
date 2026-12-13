@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MatterClient, parseBigIntAwareJson, toBigIntAwareJson, type MatterNode, type MatterNodeEvent } from "@matter-server/ws-client";
-import { ComponentType, DeviceStatus, Platform, Property, PropertyDataType } from "iot-platform/deno";
+import { ComponentType, DeviceStatus, Platform, Property, PropertyDataType } from "client-sdk";
 import { withDefault, type FactoryFn } from "../types.ts";
 import { endpointName, endpointType, mapEvent, mapProperties, propertyValue, type MatterProperty } from "./matter/mapping.ts";
 import { isTimeZone, matterTime, timeZoneSchedule, type TimeZone } from "./matter/time.ts";

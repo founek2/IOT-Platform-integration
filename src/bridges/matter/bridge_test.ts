@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import mqtt, { type MqttClient } from "mqtt";
-import { logger as sdkLogger, type Logger } from "iot-platform/deno";
+import { logger as sdkLogger, type Logger } from "../../logger.ts";
 import { factory } from "../matter.ts";
 import { endpointName, mapEvent, mapProperties, propertyValue } from "./mapping.ts";
 import { MatterNode } from "@matter-server/ws-client";
@@ -276,7 +276,8 @@ Deno.test({
                 sockets[0].send(JSON.stringify({ event: "attribute_updated", data: [1, "1/1037/0", barrier] }));
                 await waitFor(() => publications.some((p) => p.topic === barrierTopic && p.value === String(barrier)));
             };
-            let now = performance.now() + 1000;
+            // whole milliseconds: fractional start values make exact 60s intervals round below the repeat limit
+            let now = Math.ceil(performance.now()) + 1000;
             Object.defineProperty(performance, "now", { value: () => now, configurable: true });
             try {
                 device.emit("connect", { cmd: "connack", sessionPresent: false, returnCode: 0 });

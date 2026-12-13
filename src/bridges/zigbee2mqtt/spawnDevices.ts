@@ -1,8 +1,9 @@
 import { DeviceTransformed, TransformedExpose, type TransformedExposes } from "./convertor.ts";
-import { Platform, ComponentType, Logger, Node } from "iot-platform/deno"
+import { Platform, ComponentType, Node } from "client-sdk";
+import { Logger } from "../../logger.ts";
 import { translate } from "./translate.ts";
-import { ILocalStorage } from "iot-platform/storage.ts";
-import { PropertyDataType } from "iot-platform/deno";
+import { ILocalStorage } from "client-sdk/storage.ts";
+import { PropertyDataType } from "client-sdk";
 
 interface SpawnConfig {
     userName: string,

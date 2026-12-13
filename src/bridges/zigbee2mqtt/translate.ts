@@ -1,5 +1,5 @@
-import { Logger } from "iot-platform/deno";
-import type { ILocalStorage } from "iot-platform/storage.ts";
+import { Logger } from "../../logger.ts";
+import type { ILocalStorage } from "client-sdk/storage.ts";
 import * as deepl from 'deepl-node';
 import { calculateHash } from "./hash.ts";
 

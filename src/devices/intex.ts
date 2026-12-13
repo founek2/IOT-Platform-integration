@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Platform, ComponentType, PropertyDataType, PropertyClass, DeviceStatus } from "iot-platform/deno"
+import { Platform, ComponentType, PropertyDataType, PropertyClass, DeviceStatus } from "client-sdk";
 import { Socket } from 'node:net';
 import { decodeData, prepareCommand, commands } from './intex/spaDecoder.ts';
 import { Buffer } from 'node:buffer';

@@ -2,3 +2,10 @@ neco.yaml
 node_modules
 local-storage
 dist
+**/node_modules
+# Only the client SDK and the shared logger are needed from the IOT-Platform submodule
+vendor/iot-platform/*
+!vendor/iot-platform/modules
+vendor/iot-platform/modules/*
+!vendor/iot-platform/modules/client-sdk
+!vendor/iot-platform/modules/common

@@ -1,4 +1,5 @@
-import { type CallbackFn, DeviceStatus, type Logger, type Platform } from "iot-platform/deno";
+import { type CallbackFn, DeviceStatus, type Platform } from "client-sdk";
+import { type Logger } from "../logger.ts";
 import type { FactoryReturn, HealthCheck } from "../types.ts";
 
 export function platformHealth(plat: Platform): HealthCheck {

@@ -1,4 +1,4 @@
-import { ComponentType, PropertyDataType, Platform } from "iot-platform/deno"
+import { ComponentType, PropertyDataType, Platform } from "client-sdk";
 import { FactoryFn } from '../types.ts';
 import { platformDevice, startRandomTimer } from "../utils/device.ts";
 

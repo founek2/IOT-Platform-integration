@@ -1,4 +1,5 @@
-import { Platform, ComponentType, PropertyDataType, Logger } from "iot-platform/deno"
+import { Platform, ComponentType, PropertyDataType } from "client-sdk";
+import { Logger } from "../logger.ts";
 import { FactoryFn, optional } from '../types.ts';
 import { z } from "zod";
 import plexPinAuth from "plex-api-pinauth";

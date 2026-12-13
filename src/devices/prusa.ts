@@ -1,4 +1,4 @@
-import { Platform, DeviceStatus, ComponentType, PropertyDataType } from "iot-platform/deno"
+import { Platform, DeviceStatus, ComponentType, PropertyDataType } from "client-sdk";
 import { FactoryFn } from '../types.ts';
 import { z } from "zod";
 import { PrusaLink, PrusaLinkConfig } from "prusa-link"

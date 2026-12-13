@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Platform, DeviceStatus, PropertyDataType, ComponentType, Property } from "iot-platform/deno"
+import { Platform, DeviceStatus, PropertyDataType, ComponentType, Property } from "client-sdk";
 import { FactoryFn, optional, withDefault } from '../types.ts';
 import mqtt from "mqtt";
 import { retry } from '../utils/retry.ts';

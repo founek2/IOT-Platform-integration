@@ -1,4 +1,4 @@
-import { ILocalStorage } from "iot-platform/storage.ts";
+import { ILocalStorage } from "client-sdk/storage.ts";
 
 export class LocalStorage implements ILocalStorage {
     private path: string;

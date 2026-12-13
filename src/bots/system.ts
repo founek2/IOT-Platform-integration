@@ -1,5 +1,5 @@
 import * as si from 'systeminformation';
-import { Platform, ComponentType, PropertyDataType, PropertyClass } from "iot-platform/deno"
+import { Platform, ComponentType, PropertyDataType, PropertyClass } from "client-sdk";
 import { FactoryFn } from '../types.ts';
 import { platformDevice } from "../utils/device.ts";
 

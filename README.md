@@ -19,6 +19,29 @@ vim config.yaml
 docker run -v ./data:/app/local-storage ./config.yaml:/config.yaml docker-registry.iotdomu.cz/iot-platform/integration
 ```
 
+## Development
+
+The IoT Platform client SDK (`client-sdk`) and its logger come from the
+[IoT Platform](https://github.com/founek2/IOT-Platform) monorepo, checked out as a
+git submodule in `vendor/iot-platform`:
+
+```bash
+git clone --recurse-submodules <this repository>
+# or, in an existing clone
+git submodule update --init
+```
+
+To use a newer SDK, move the submodule to the wanted commit and commit the change:
+
+```bash
+git -C vendor/iot-platform fetch && git -C vendor/iot-platform checkout <commit>
+git add vendor/iot-platform
+```
+
+The SDK is written for Node.js and browsers (`.js` import extensions), so
+`deno.json` enables Deno's sloppy imports. `LOG_LEVEL` accepts `ERROR`, `WARNING`,
+`INFO`, `DEBUG` and `SILLY`, or their numbers (`DEBUG` is `4`).
+
 ## Bridges
 
 Exposing of all devices.

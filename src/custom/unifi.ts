@@ -1,6 +1,6 @@
 import { FactoryFn, optional, withDefault } from '../types.ts';
 import { z } from "zod";
-import { Logger } from 'iot-platform/deno';
+import { Logger } from '../logger.ts';
 import { UnifiClient } from './unifi/unifiClient.ts';
 
 
